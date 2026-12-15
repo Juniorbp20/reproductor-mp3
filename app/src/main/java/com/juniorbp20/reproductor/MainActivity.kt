@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
@@ -12,12 +15,16 @@ import com.juniorbp20.reproductor.ui.ReproductorApp
 import com.juniorbp20.reproductor.ui.ReproductorTheme
 
 class MainActivity : ComponentActivity() {
+    private val vm: PlayerViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            ReproductorTheme {
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            ReproductorTheme(theme = settings.theme, dynamicColor = settings.dynamicColor) {
                 ReproductorApp(
+                    vm = vm,
                     audioPermission = audioPermission(),
                     hasAudioPermission = { hasPermission(audioPermission()) },
                 )

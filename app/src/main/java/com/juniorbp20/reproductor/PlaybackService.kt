@@ -2,6 +2,7 @@ package com.juniorbp20.reproductor
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +28,18 @@ class PlaybackService : MediaSessionService() {
     private var exoPlayer: ExoPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val sleepRunnable = Runnable { mediaSession?.player?.pause() }
+    private lateinit var prefs: SharedPreferences
+
+    // Aplica en vivo los ajustes que afectan al reproductor.
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        applyPlayerSettings()
+    }
+
+    private fun applyPlayerSettings() {
+        val player = exoPlayer ?: return
+        player.setHandleAudioBecomingNoisy(prefs.getBoolean(SettingsRepository.KEY_PAUSE_UNPLUG, true))
+        player.skipSilenceEnabled = prefs.getBoolean(SettingsRepository.KEY_SKIP_SILENCE, false)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -41,6 +54,9 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // pausa al desconectar auriculares
             .build()
         exoPlayer = player
+        prefs = getSharedPreferences(SettingsRepository.PREFS_NAME, MODE_PRIVATE)
+        applyPlayerSettings()
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         // "Al terminar la canción": una vez en pausa, se desactiva.
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -119,6 +135,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(sleepRunnable)
+        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
         mediaSession?.run {
             player.release()
             release()

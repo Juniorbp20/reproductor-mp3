@@ -11,9 +11,10 @@ Reproductor de música local para Android (pensado para Google Pixel), escrito e
 - Pausa automática al desconectar los auriculares.
 - Colores dinámicos de Material You según el fondo de pantalla del Pixel.
 - Filtro por carpetas, menú lateral y menú de tres puntos.
-- Ajustes: orden de las canciones y ocultar audios de menos de 30 segundos.
+- La pantalla principal es Carpetas; el filtro de carpetas se recuerda al cerrar la app.
+- Selección múltiple, velocidad de reproducción, deslizar para cambiar de canción y temporizador de apagado.
+- Ajustes: tema, colores dinámicos, orden, ocultar audios cortos, pausar al desconectar auriculares, saltar silencios, pantalla encendida y actualizaciones.
 - Gestión de archivos: cambiar nombre, mover y eliminar canciones; crear, renombrar y eliminar carpetas (Android pide confirmación).
-- Acceso a YouTube con un navegador integrado (solo para ver y escuchar).
 - Actualización automática: al abrirse, la app busca una versión nueva publicada desde la rama principal y ofrece instalarla.
 
 ## Descargar e instalar el APK
