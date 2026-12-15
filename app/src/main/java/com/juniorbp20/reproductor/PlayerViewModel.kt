@@ -135,6 +135,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             .sortedBy { it.name.lowercase() }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    // ---- Letras ----
+
+    /** Letra de la canción [songId]; null mientras se lee, [Lyrics] vacía si no tiene. */
+    data class LyricsState(val songId: Long, val lyrics: Lyrics?, val loading: Boolean)
+
+    private val _lyrics = MutableStateFlow<LyricsState?>(null)
+    val lyrics: StateFlow<LyricsState?> = _lyrics.asStateFlow()
+
+    fun loadLyrics(songId: Long) {
+        if (_lyrics.value?.songId == songId) return
+        val song = songsById.value[songId]
+        _lyrics.value = LyricsState(songId, null, loading = song != null)
+        if (song == null) return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { LyricsReader.read(getApplication(), song.uri) }
+            if (_lyrics.value?.songId == songId) _lyrics.value = LyricsState(songId, result, loading = false)
+        }
+    }
+
     // ---- Ecualizador ----
 
     private val eqStore = EqStore(app)
@@ -358,6 +377,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         is FileOp.RenameSong -> "Nombre cambiado"
                         is FileOp.MoveSongs -> "Movido a ${op.targetFolder}"
                         is FileOp.RenameFolder -> "Carpeta renombrada"
+                        is FileOp.EditTags -> "Etiquetas guardadas"
                     }
                 } else {
                     "No se pudieron modificar $failures archivo(s)"
@@ -643,7 +663,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 private const val SMART_LIST_SIZE = 100
 const val UNKNOWN_ALBUM = "Álbum desconocido"
 
-private fun Song.toMediaItem(): MediaItem =
+internal fun Song.toMediaItem(): MediaItem =
     MediaItem.Builder()
         .setMediaId(id.toString())
         .setUri(uri)
@@ -658,6 +678,9 @@ private fun Song.toMediaItem(): MediaItem =
                 .setArtist(artist)
                 .setAlbumTitle(album)
                 .setArtworkUri(artworkUri)
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
                 .build()
         )
         .build()

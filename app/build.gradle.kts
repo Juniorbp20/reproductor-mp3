@@ -79,6 +79,8 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     // Arrastrar para reordenar la cola y las listas.
     implementation("sh.calvin.reorderable:reorderable:2.4.3")
+    // Editar etiquetas (título, artista, álbum) dentro de los archivos de audio.
+    implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0")
 }

@@ -116,10 +116,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -323,6 +325,11 @@ fun ReproductorApp(
             onNew = { fileDialog = FileDialog.NewPlaylist(d.songs) },
             onDismiss = { fileDialog = null },
         )
+        is FileDialog.EditTags -> EditTagsDialog(
+            song = d.song,
+            onConfirm = { title, artist, album -> runFileOp(FileOp.EditTags(d.song, title, artist, album)) },
+            onDismiss = { fileDialog = null },
+        )
         is FileDialog.NewPlaylist -> TextInputDialog(
             title = "Nueva lista",
             initial = "",
@@ -375,6 +382,7 @@ fun ReproductorApp(
             SongAction.ADD_QUEUE -> vm.addToQueue(listOf(song))
             SongAction.ADD_PLAYLIST -> fileDialog = FileDialog.AddToPlaylist(listOf(song))
             SongAction.FAVORITE -> vm.toggleFavorite(song.id)
+            SongAction.EDIT_TAGS -> fileDialog = FileDialog.EditTags(song)
             SongAction.RENAME -> fileDialog = FileDialog.RenameSong(song)
             SongAction.MOVE -> fileDialog = FileDialog.MoveSongs(listOf(song))
             SongAction.DELETE -> runFileOp(FileOp.DeleteSongs(listOf(song)))
@@ -383,6 +391,8 @@ fun ReproductorApp(
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showEq by rememberSaveable { mutableStateOf(false) }
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     // Lista abierta en la pantalla PLAYLIST (id propio o una de SmartList).
     var openList by rememberSaveable { mutableStateOf<String?>(null) }
     // La pantalla principal es Carpetas.
@@ -402,6 +412,16 @@ fun ReproductorApp(
             onChange = vm::setEq,
             onRefreshInfo = vm::refreshEqInfo,
             onBack = { showEq = false },
+        )
+        return
+    }
+    if (showPlayer && state.currentSongId != null && showLyrics) {
+        LyricsScreen(
+            state = state,
+            lyrics = lyrics,
+            onLoad = vm::loadLyrics,
+            onSeek = { vm.seekTo(it) },
+            onClose = { showLyrics = false },
         )
         return
     }
@@ -425,6 +445,7 @@ fun ReproductorApp(
             onToggleFavorite = { state.currentSongId?.let(vm::toggleFavorite) },
             onOpenQueue = { showQueue = true },
             onOpenEqualizer = { showEq = true },
+            onOpenLyrics = { showLyrics = true },
             onAddToPlaylist = {
                 songs.firstOrNull { it.id == state.currentSongId }?.let {
                     fileDialog = FileDialog.AddToPlaylist(listOf(it))
@@ -1456,6 +1477,11 @@ internal fun SongRow(
                         extraMenu { menuOpen = false }
                         HorizontalDivider()
                         DropdownMenuItem(
+                            text = { Text("Editar etiquetas") },
+                            leadingIcon = { Icon(Icons.Filled.Sell, contentDescription = null) },
+                            onClick = { menuOpen = false; onAction(SongAction.EDIT_TAGS) },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Cambiar nombre") },
                             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
                             onClick = { menuOpen = false; onAction(SongAction.RENAME) },
@@ -1531,6 +1557,7 @@ private fun NowPlayingScreen(
     onToggleFavorite: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenEqualizer: () -> Unit,
+    onOpenLyrics: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onClose: () -> Unit,
     onPlayPause: () -> Unit,
@@ -1799,6 +1826,9 @@ private fun NowPlayingScreen(
                 }
                 IconButton(onClick = onAddToPlaylist) {
                     Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Añadir a una lista")
+                }
+                IconButton(onClick = onOpenLyrics) {
+                    Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = "Letra")
                 }
                 IconButton(onClick = onOpenEqualizer) {
                     Icon(Icons.Filled.GraphicEq, contentDescription = "Ecualizador")

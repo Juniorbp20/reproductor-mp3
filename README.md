@@ -19,6 +19,10 @@ Reproductor de música local para Android (pensado para Google Pixel), escrito e
 - Ecualizador con preajustes del teléfono, bandas ajustables y refuerzo de graves.
 - Vistas por Artistas y por Álbumes (con carátulas).
 - Continuar donde lo dejó: al abrir la app queda preparada la última canción en el mismo punto.
+- Letras guardadas en el archivo (MP3, FLAC, OGG, M4A), con resaltado línea a línea si son sincronizadas (LRC).
+- Widget para la pantalla de inicio con carátula y controles.
+- Editar etiquetas (título, artista y álbum) dentro del archivo.
+- Android Auto: navegar por carpetas, listas, artistas y álbumes desde el coche.
 - Importar música: copia a la carpeta Música los archivos de audio elegidos (Descargas, Google Drive, USB…).
 - Gestión de archivos: cambiar nombre, mover y eliminar canciones; crear, renombrar y eliminar carpetas (Android pide confirmación).
 - Actualización automática: al abrirse, la app busca una versión nueva publicada desde la rama principal y ofrece instalarla.
