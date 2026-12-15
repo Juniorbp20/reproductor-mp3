@@ -3,6 +3,7 @@
 package com.juniorbp20.reproductor.ui
 
 import android.Manifest
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import com.juniorbp20.reproductor.ThemeMode
@@ -223,6 +224,11 @@ fun ReproductorApp(
         fileDialog = null
         vm.requestFileOp(op)?.let { fileOpLauncher.launch(IntentSenderRequest.Builder(it).build()) }
     }
+    // Importar música: selector de archivos del sistema (Descargas, Drive, USB…).
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> if (uris.isNotEmpty()) fileDialog = FileDialog.ImportTo(uris) }
+
     LaunchedEffect(Unit) {
         vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     }
@@ -241,6 +247,16 @@ fun ReproductorApp(
             folders = folders.map { it.first },
             currentFolder = d.songs.map { it.folder }.distinct().singleOrNull() ?: "",
             onPick = { runFileOp(FileOp.MoveSongs(d.songs, it)) },
+            onDismiss = { fileDialog = null },
+        )
+        is FileDialog.ImportTo -> MoveDialog(
+            title = if (d.sources.size == 1) "Importar 1 archivo a…" else "Importar ${d.sources.size} archivos a…",
+            folders = (listOf("Music") + folders.map { it.first }).distinct(),
+            currentFolder = "",
+            onPick = {
+                vm.importFiles(d.sources, it)
+                fileDialog = null
+            },
             onDismiss = { fileDialog = null },
         )
         FileDialog.NewFolder -> TextInputDialog(
@@ -342,6 +358,7 @@ fun ReproductorApp(
         onRefresh = vm::loadSongs,
         onSettings = { screen = Screen.SETTINGS },
         onAbout = { screen = Screen.ABOUT },
+        onImport = { importLauncher.launch(arrayOf("audio/*")) },
         onCheckUpdates = {
             updateScope.launch {
                 if (vm.checkForUpdate(manual = true) == null) {
@@ -367,6 +384,10 @@ fun ReproductorApp(
                 onSelect = { target ->
                     screen = target
                     scope.launch { drawerState.close() }
+                },
+                onImport = {
+                    scope.launch { drawerState.close() }
+                    menuActions.onImport()
                 },
             )
         },
@@ -421,6 +442,7 @@ private class MenuActions(
     val onRefresh: () -> Unit,
     val onSettings: () -> Unit,
     val onAbout: () -> Unit,
+    val onImport: () -> Unit,
     val onCheckUpdates: () -> Unit,
 )
 
@@ -430,6 +452,7 @@ private fun AppDrawer(
     songCount: Int,
     folderCount: Int,
     onSelect: (Screen) -> Unit,
+    onImport: () -> Unit,
 ) {
     ModalDrawerSheet {
         Text(
@@ -452,6 +475,13 @@ private fun AppDrawer(
             icon = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
             selected = current == Screen.SONGS,
             onClick = { onSelect(Screen.SONGS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Importar música") },
+            icon = { Icon(Icons.Filled.FileDownload, contentDescription = null) },
+            selected = false,
+            onClick = onImport,
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
@@ -499,6 +529,11 @@ private fun MainTopBar(title: String, subtitle: String, menu: MenuActions) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "Más opciones")
                 }
                 DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Importar música") },
+                        leadingIcon = { Icon(Icons.Filled.FileDownload, contentDescription = null) },
+                        onClick = { overflowOpen = false; menu.onImport() },
+                    )
                     DropdownMenuItem(
                         text = { Text("Actualizar biblioteca") },
                         leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },

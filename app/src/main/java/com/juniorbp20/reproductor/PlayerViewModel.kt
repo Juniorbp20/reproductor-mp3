@@ -3,6 +3,7 @@ package com.juniorbp20.reproductor
 import android.app.Application
 import android.content.ComponentName
 import android.content.IntentSender
+import android.net.Uri
 import android.os.Bundle
 import androidx.media3.session.SessionCommand
 import android.os.Build
@@ -105,6 +106,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         setEmptyFolders(_emptyFolders.value + folder)
         _messages.tryEmit("Carpeta creada: $folder")
+    }
+
+    fun importFiles(sources: List<Uri>, targetFolder: String) {
+        if (sources.isEmpty()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            _messages.tryEmit("Esta función requiere Android 10 o superior")
+            return
+        }
+        if (!FileOps.isMovableTarget(targetFolder)) {
+            _messages.tryEmit("Android no permite guardar música en esa carpeta")
+            return
+        }
+        _messages.tryEmit(if (sources.size == 1) "Importando 1 archivo…" else "Importando ${sources.size} archivos…")
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { FileOps.importFiles(getApplication(), sources, targetFolder) }
+            removeEmptyFolder(targetFolder)
+            val failed = sources.size - ok
+            _messages.tryEmit(
+                if (failed == 0) "Importadas $ok canciones en $targetFolder"
+                else "Importadas $ok canciones; $failed no se pudieron copiar"
+            )
+            loadSongs()
+        }
     }
 
     fun removeEmptyFolder(folder: String) = setEmptyFolders(_emptyFolders.value - folder)

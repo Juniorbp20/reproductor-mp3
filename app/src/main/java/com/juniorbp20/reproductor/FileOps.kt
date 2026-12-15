@@ -3,6 +3,8 @@ package com.juniorbp20.reproductor
 import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Build
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
@@ -30,6 +32,49 @@ object FileOps {
 
     fun isMovableTarget(folder: String): Boolean =
         folder.substringBefore('/') in allowedRoots
+
+    /**
+     * Copia los archivos de audio elegidos (de Descargas, Drive, un USB…) a la
+     * carpeta [targetFolder] del almacenamiento compartido, para que aparezcan
+     * en la biblioteca. Devuelve cuántos se copiaron bien.
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun importFiles(context: Context, sources: List<Uri>, targetFolder: String): Int {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        var ok = 0
+        sources.forEach { source ->
+            val name = displayName(context, source) ?: "cancion_${System.currentTimeMillis()}.mp3"
+            val mime = resolver.getType(source)?.takeIf { it.startsWith("audio/") } ?: "audio/mpeg"
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+                put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "${targetFolder.trim('/')}/")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val target = runCatching { resolver.insert(collection, values) }.getOrNull() ?: return@forEach
+            val copied = runCatching {
+                resolver.openInputStream(source).use { input ->
+                    resolver.openOutputStream(target).use { output ->
+                        requireNotNull(input).copyTo(requireNotNull(output))
+                    }
+                }
+            }.isSuccess
+            if (copied) {
+                resolver.update(target, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+                ok++
+            } else {
+                runCatching { resolver.delete(target, null, null) }
+            }
+        }
+        return ok
+    }
+
+    private fun displayName(context: Context, uri: Uri): String? =
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
 
     private fun FileOp.songs(): List<Song> = when (this) {
         is FileOp.DeleteSongs -> songs

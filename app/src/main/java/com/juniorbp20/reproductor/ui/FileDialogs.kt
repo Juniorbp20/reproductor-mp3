@@ -33,6 +33,8 @@ sealed interface FileDialog {
     data class RenameSong(val song: Song) : FileDialog
     data class MoveSongs(val songs: List<Song>) : FileDialog
     data object NewFolder : FileDialog
+    /** Elegir la carpeta destino de los archivos que se van a importar. */
+    data class ImportTo(val sources: List<android.net.Uri>) : FileDialog
     data class RenameFolder(val folder: String) : FileDialog
     data class DeleteFolders(val folders: List<String>, val count: Int) : FileDialog
 }
@@ -74,6 +76,7 @@ fun MoveDialog(
     currentFolder: String,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
+    title: String = "Mover a…",
 ) {
     var creating by remember { mutableStateOf(false) }
     if (creating) {
@@ -81,7 +84,7 @@ fun MoveDialog(
             title = "Nueva carpeta en Música",
             initial = "",
             label = "Nombre de la carpeta",
-            confirmLabel = "Mover aquí",
+            confirmLabel = "Elegir",
             onConfirm = { onPick("Music/$it") },
             onDismiss = { creating = false },
         )
@@ -90,7 +93,7 @@ fun MoveDialog(
     val targets = folders.filter { it != currentFolder && FileOps.isMovableTarget(it) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Mover a…") },
+        title = { Text(title) },
         text = {
             LazyColumn(Modifier.heightIn(max = 400.dp)) {
                 item {
