@@ -3,6 +3,8 @@ package com.juniorbp20.reproductor
 import android.app.Application
 import android.content.ComponentName
 import android.content.IntentSender
+import android.os.Bundle
+import androidx.media3.session.SessionCommand
 import android.os.Build
 import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
@@ -42,6 +44,9 @@ data class PlayerState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val speed: Float = 1f,
 )
+
+/** Temporizador de apagado: [endAtMs] es la hora de parada, o null si es "al terminar la canción". */
+data class SleepTimer(val endAtMs: Long?)
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -228,6 +233,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Canción anterior sin reiniciar la actual (para el gesto de deslizar). */
     fun previousTrack() = controller?.seekToPreviousMediaItem()
 
+    private val _sleepTimer = MutableStateFlow<SleepTimer?>(null)
+    /** Temporizador de apagado activo (null si no hay). */
+    val sleepTimer: StateFlow<SleepTimer?> = _sleepTimer.asStateFlow()
+
+    /** [minutes] > 0 para un tiempo, [PlaybackService.END_OF_TRACK] para el final de la canción, 0 para cancelar. */
+    fun setSleepTimer(minutes: Int) {
+        val c = controller ?: return
+        c.sendCustomCommand(
+            SessionCommand(PlaybackService.CMD_SLEEP_TIMER, Bundle.EMPTY),
+            Bundle().apply { putInt(PlaybackService.ARG_MINUTES, minutes) },
+        )
+        _sleepTimer.value = when {
+            minutes > 0 -> SleepTimer(endAtMs = System.currentTimeMillis() + minutes * 60_000L)
+            minutes == PlaybackService.END_OF_TRACK -> SleepTimer(endAtMs = null)
+            else -> null
+        }
+    }
+
     fun setSpeed(speed: Float) {
         controller?.setPlaybackSpeed(speed)
         settingsRepo.saveSpeed(speed)
@@ -253,6 +276,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         progressJob?.cancel()
         progressJob = viewModelScope.launch {
             while (isActive) {
+                _sleepTimer.value?.let { t ->
+                    val expired = t.endAtMs?.let { System.currentTimeMillis() >= it }
+                        ?: (controller?.isPlaying == false)
+                    if (expired) _sleepTimer.value = null
+                }
                 controller?.let { c ->
                     _player.update {
                         it.copy(

@@ -1,6 +1,7 @@
 package com.juniorbp20.reproductor
 
 import android.content.Context
+import android.content.SharedPreferences
 
 enum class SortOrder(val label: String) {
     TITLE("Título"),
@@ -8,26 +9,61 @@ enum class SortOrder(val label: String) {
     RECENT("Añadidas recientemente"),
 }
 
+enum class ThemeMode(val label: String) {
+    SYSTEM("Según el sistema"),
+    LIGHT("Claro"),
+    DARK("Oscuro"),
+}
+
 data class AppSettings(
     val sortOrder: SortOrder = SortOrder.TITLE,
-    /** Oculta audios de menos de 30 segundos (tonos, notas de voz…). */
-    val hideShortAudio: Boolean = true,
+    /** Oculta audios más cortos que esto (tonos, notas de voz…). 0 = mostrar todos. */
+    val minDurationSec: Int = 30,
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    /** Colores Material You tomados del fondo de pantalla. */
+    val dynamicColor: Boolean = true,
+    /** Pausar al desconectar los auriculares o el Bluetooth. */
+    val pauseOnUnplug: Boolean = true,
+    /** Saltar los silencios dentro de las canciones. */
+    val skipSilence: Boolean = false,
+    /** Buscar una versión nueva cada vez que se abre la app. */
+    val autoCheckUpdates: Boolean = true,
+    /** Mantener la pantalla encendida en la pantalla de reproducción. */
+    val keepScreenOn: Boolean = false,
 )
 
 class SettingsRepository(context: Context) {
-    private val prefs = context.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
+    val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): AppSettings = AppSettings(
         sortOrder = prefs.getString(KEY_SORT, null)
             ?.let { name -> SortOrder.entries.firstOrNull { it.name == name } }
             ?: SortOrder.TITLE,
-        hideShortAudio = prefs.getBoolean(KEY_HIDE_SHORT, true),
+        // Compatibilidad con la versión anterior, que solo tenía "ocultar audios cortos".
+        minDurationSec = prefs.getInt(
+            KEY_MIN_DURATION,
+            if (prefs.getBoolean(KEY_HIDE_SHORT, true)) 30 else 0,
+        ),
+        theme = prefs.getString(KEY_THEME, null)
+            ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
+            ?: ThemeMode.SYSTEM,
+        dynamicColor = prefs.getBoolean(KEY_DYNAMIC, true),
+        pauseOnUnplug = prefs.getBoolean(KEY_PAUSE_UNPLUG, true),
+        skipSilence = prefs.getBoolean(KEY_SKIP_SILENCE, false),
+        autoCheckUpdates = prefs.getBoolean(KEY_AUTO_UPDATES, true),
+        keepScreenOn = prefs.getBoolean(KEY_SCREEN_ON, false),
     )
 
     fun save(settings: AppSettings) {
         prefs.edit()
             .putString(KEY_SORT, settings.sortOrder.name)
-            .putBoolean(KEY_HIDE_SHORT, settings.hideShortAudio)
+            .putInt(KEY_MIN_DURATION, settings.minDurationSec)
+            .putString(KEY_THEME, settings.theme.name)
+            .putBoolean(KEY_DYNAMIC, settings.dynamicColor)
+            .putBoolean(KEY_PAUSE_UNPLUG, settings.pauseOnUnplug)
+            .putBoolean(KEY_SKIP_SILENCE, settings.skipSilence)
+            .putBoolean(KEY_AUTO_UPDATES, settings.autoCheckUpdates)
+            .putBoolean(KEY_SCREEN_ON, settings.keepScreenOn)
             .apply()
     }
 
@@ -51,20 +87,27 @@ class SettingsRepository(context: Context) {
         prefs.edit().putFloat(KEY_SPEED, speed).apply()
     }
 
-    private companion object {
-        const val KEY_FOLDER_FILTER = "filtro_carpetas"
-        const val KEY_SPEED = "velocidad"
-        const val KEY_EMPTY_FOLDERS = "carpetas_vacias"
-        const val KEY_SORT = "orden"
-        const val KEY_HIDE_SHORT = "ocultar_cortos"
+    companion object {
+        const val PREFS_NAME = "ajustes"
+        const val KEY_PAUSE_UNPLUG = "pausar_auriculares"
+        const val KEY_SKIP_SILENCE = "saltar_silencios"
+        private const val KEY_MIN_DURATION = "duracion_minima"
+        private const val KEY_THEME = "tema"
+        private const val KEY_DYNAMIC = "colores_dinamicos"
+        private const val KEY_AUTO_UPDATES = "buscar_actualizaciones"
+        private const val KEY_SCREEN_ON = "pantalla_encendida"
+        private const val KEY_FOLDER_FILTER = "filtro_carpetas"
+        private const val KEY_SPEED = "velocidad"
+        private const val KEY_EMPTY_FOLDERS = "carpetas_vacias"
+        private const val KEY_SORT = "orden"
+        private const val KEY_HIDE_SHORT = "ocultar_cortos"
     }
 }
 
-const val SHORT_AUDIO_MS = 30_000L
-
 /** Aplica los ajustes (filtro y orden) a la lista completa de canciones. */
 fun List<Song>.applySettings(settings: AppSettings): List<Song> {
-    val filtered = if (settings.hideShortAudio) filter { it.durationMs >= SHORT_AUDIO_MS } else this
+    val minMs = settings.minDurationSec * 1000L
+    val filtered = if (minMs > 0) filter { it.durationMs >= minMs } else this
     return when (settings.sortOrder) {
         SortOrder.TITLE -> filtered.sortedBy { it.title.lowercase() }
         SortOrder.ARTIST -> filtered.sortedWith(

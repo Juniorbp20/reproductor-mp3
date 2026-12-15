@@ -3,6 +3,14 @@
 package com.juniorbp20.reproductor.ui
 
 import android.Manifest
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import com.juniorbp20.reproductor.ThemeMode
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.runtime.mutableLongStateOf
+import com.juniorbp20.reproductor.PlaybackService
+import com.juniorbp20.reproductor.SleepTimer
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -15,7 +23,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material.icons.filled.SmartDisplay
 import android.app.Activity
 import androidx.activity.result.IntentSenderRequest
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -134,7 +141,7 @@ import com.juniorbp20.reproductor.PlayerState
 import com.juniorbp20.reproductor.PlayerViewModel
 import com.juniorbp20.reproductor.Song
 
-private enum class Screen { SONGS, FOLDERS, YOUTUBE, SETTINGS, ABOUT }
+private enum class Screen { SONGS, FOLDERS, SETTINGS, ABOUT }
 
 @Composable
 fun ReproductorApp(
@@ -165,7 +172,9 @@ fun ReproductorApp(
         granted = hasAudioPermission()
         if (granted) vm.loadSongs()
         // Cada vez que se entra en la app se busca una versión nueva.
-        updateScope.launch { vm.checkForUpdate(manual = false) }
+        if (vm.settings.value.autoCheckUpdates) {
+            updateScope.launch { vm.checkForUpdate(manual = false) }
+        }
         onPauseOrDispose { }
     }
 
@@ -203,6 +212,7 @@ fun ReproductorApp(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val folderFilter by vm.folderFilter.collectAsStateWithLifecycle()
+    val sleepTimer by vm.sleepTimer.collectAsStateWithLifecycle()
     var fileDialog by remember { mutableStateOf<FileDialog?>(null) }
 
     // Diálogo del sistema que confirma borrar o modificar archivos.
@@ -289,7 +299,13 @@ fun ReproductorApp(
         }
     }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
-    var screen by rememberSaveable { mutableStateOf(Screen.SONGS) }
+    // La pantalla principal es Carpetas.
+    var screen by rememberSaveable { mutableStateOf(Screen.FOLDERS) }
+    // Última pantalla principal (Carpetas o Canciones), para volver desde Ajustes.
+    var lastMain by rememberSaveable { mutableStateOf(Screen.FOLDERS) }
+    LaunchedEffect(screen) {
+        if (screen == Screen.SONGS || screen == Screen.FOLDERS) lastMain = screen
+    }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -304,6 +320,9 @@ fun ReproductorApp(
             onSwipeNext = { vm.next() },
             onSwipePrevious = { vm.previousTrack() },
             onSpeed = vm::setSpeed,
+            keepScreenOn = settings.keepScreenOn,
+            sleepTimer = sleepTimer,
+            onSleepTimer = vm::setSleepTimer,
             onSeek = { vm.seekTo(it) },
             onShuffle = vm::toggleShuffle,
             onRepeat = vm::cycleRepeat,
@@ -313,8 +332,8 @@ fun ReproductorApp(
 
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
     // El filtro de carpetas solo cambia cuando el usuario lo quita; Atrás no lo borra.
-    BackHandler(enabled = !drawerState.isOpen && screen != Screen.SONGS) {
-        screen = Screen.SONGS
+    BackHandler(enabled = !drawerState.isOpen && screen != Screen.FOLDERS) {
+        screen = if (screen == Screen.SONGS) Screen.FOLDERS else lastMain
     }
 
     val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
@@ -385,15 +404,14 @@ fun ReproductorApp(
                 },
             )
 
-            Screen.YOUTUBE -> YouTubeScreen(onClose = { screen = Screen.SONGS })
-
             Screen.SETTINGS -> SettingsScreen(
                 settings = settings,
                 onChange = vm::updateSettings,
-                onBack = { screen = Screen.SONGS },
+                onCheckUpdates = menuActions.onCheckUpdates,
+                onBack = { screen = lastMain },
             )
 
-            Screen.ABOUT -> AboutScreen(onBack = { screen = Screen.SONGS })
+            Screen.ABOUT -> AboutScreen(onBack = { screen = lastMain })
         }
     }
 }
@@ -421,14 +439,6 @@ private fun AppDrawer(
             modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
         )
         NavigationDrawerItem(
-            label = { Text("Canciones") },
-            badge = { Text("$songCount") },
-            icon = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
-            selected = current == Screen.SONGS,
-            onClick = { onSelect(Screen.SONGS) },
-            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-        )
-        NavigationDrawerItem(
             label = { Text("Carpetas") },
             badge = { Text("$folderCount") },
             icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
@@ -437,10 +447,11 @@ private fun AppDrawer(
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         NavigationDrawerItem(
-            label = { Text("YouTube") },
-            icon = { Icon(Icons.Filled.SmartDisplay, contentDescription = null) },
-            selected = current == Screen.YOUTUBE,
-            onClick = { onSelect(Screen.YOUTUBE) },
+            label = { Text("Canciones") },
+            badge = { Text("$songCount") },
+            icon = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
+            selected = current == Screen.SONGS,
+            onClick = { onSelect(Screen.SONGS) },
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
@@ -899,48 +910,95 @@ private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable ()
 private fun SettingsScreen(
     settings: AppSettings,
     onChange: (AppSettings) -> Unit,
+    onCheckUpdates: () -> Unit,
     onBack: () -> Unit,
 ) {
     SubScreen("Ajustes", onBack) {
-        Text(
-            "Ordenar canciones por",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-        )
-        SortOrder.entries.forEach { order ->
-            ListItem(
-                modifier = Modifier.clickable { onChange(settings.copy(sortOrder = order)) },
-                headlineContent = { Text(order.label) },
-                leadingContent = {
-                    RadioButton(
-                        selected = settings.sortOrder == order,
-                        onClick = { onChange(settings.copy(sortOrder = order)) },
-                    )
-                },
-            )
+        SettingsSection("Apariencia")
+        ThemeMode.entries.forEach { mode ->
+            RadioRow(mode.label, settings.theme == mode) { onChange(settings.copy(theme = mode)) }
         }
+        SwitchRow(
+            title = "Colores dinámicos",
+            subtitle = "Usa los colores de su fondo de pantalla (Material You).",
+            checked = settings.dynamicColor,
+        ) { onChange(settings.copy(dynamicColor = it)) }
+
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text(
-            "Biblioteca",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp),
-        )
+        SettingsSection("Ordenar canciones por")
+        SortOrder.entries.forEach { order ->
+            RadioRow(order.label, settings.sortOrder == order) { onChange(settings.copy(sortOrder = order)) }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        SettingsSection("Ocultar audios cortos")
+        listOf(0 to "Mostrar todos", 15 to "Menos de 15 segundos", 30 to "Menos de 30 segundos", 60 to "Menos de 1 minuto")
+            .forEach { (sec, label) ->
+                RadioRow(label, settings.minDurationSec == sec) { onChange(settings.copy(minDurationSec = sec)) }
+            }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        SettingsSection("Reproducción")
+        SwitchRow(
+            title = "Pausar al desconectar auriculares",
+            subtitle = "También al desconectar el Bluetooth.",
+            checked = settings.pauseOnUnplug,
+        ) { onChange(settings.copy(pauseOnUnplug = it)) }
+        SwitchRow(
+            title = "Saltar silencios",
+            subtitle = "Omite las partes en silencio de las canciones.",
+            checked = settings.skipSilence,
+        ) { onChange(settings.copy(skipSilence = it)) }
+        SwitchRow(
+            title = "Mantener la pantalla encendida",
+            subtitle = "Mientras está abierta la pantalla de reproducción.",
+            checked = settings.keepScreenOn,
+        ) { onChange(settings.copy(keepScreenOn = it)) }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        SettingsSection("Actualizaciones")
+        SwitchRow(
+            title = "Buscar actualizaciones al abrir",
+            subtitle = "Comprueba si hay una versión nueva cada vez que entra en la app.",
+            checked = settings.autoCheckUpdates,
+        ) { onChange(settings.copy(autoCheckUpdates = it)) }
         ListItem(
-            modifier = Modifier.clickable {
-                onChange(settings.copy(hideShortAudio = !settings.hideShortAudio))
-            },
-            headlineContent = { Text("Ocultar audios cortos") },
-            supportingContent = { Text("No muestra archivos de menos de 30 segundos, como tonos o notas de voz.") },
-            trailingContent = {
-                Switch(
-                    checked = settings.hideShortAudio,
-                    onCheckedChange = { onChange(settings.copy(hideShortAudio = it)) },
-                )
-            },
+            modifier = Modifier.clickable(onClick = onCheckUpdates),
+            leadingContent = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
+            headlineContent = { Text("Buscar actualizaciones ahora") },
+            supportingContent = { Text("Versión instalada: ${BuildConfig.VERSION_NAME}") },
         )
+        Spacer(Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun SettingsSection(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onSelect: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onSelect),
+        headlineContent = { Text(label) },
+        leadingContent = { RadioButton(selected = selected, onClick = onSelect) },
+    )
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable { onChange(!checked) },
+        headlineContent = { Text(title) },
+        supportingContent = { Text(subtitle) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+    )
 }
 
 @Composable
@@ -1108,6 +1166,9 @@ private fun NowPlayingScreen(
     onSwipeNext: () -> Unit,
     onSwipePrevious: () -> Unit,
     onSpeed: (Float) -> Unit,
+    keepScreenOn: Boolean,
+    sleepTimer: SleepTimer?,
+    onSleepTimer: (Int) -> Unit,
     onSeek: (Long) -> Unit,
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
@@ -1116,6 +1177,20 @@ private fun NowPlayingScreen(
     val swipeOffset = remember { Animatable(0f) }
     val swipeThreshold = with(LocalDensity.current) { 96.dp.toPx() }
     var speedMenuOpen by remember { mutableStateOf(false) }
+    var sleepMenuOpen by remember { mutableStateOf(false) }
+    val view = LocalView.current
+    DisposableEffect(keepScreenOn) {
+        view.keepScreenOn = keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
+    // Reloj para la cuenta atrás del temporizador.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(sleepTimer) {
+        while (sleepTimer?.endAtMs != null) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
 
     Surface(Modifier.fillMaxSize()) {
         Column(
@@ -1132,6 +1207,62 @@ private fun NowPlayingScreen(
             ) {
                 IconButton(onClick = onClose) {
                     Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Cerrar")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Temporizador de apagado
+                Box {
+                    TextButton(onClick = { sleepMenuOpen = true }) {
+                        Icon(
+                            Icons.Filled.Bedtime,
+                            contentDescription = "Temporizador de apagado",
+                            modifier = Modifier.size(18.dp),
+                            tint = if (sleepTimer != null) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val label = when {
+                            sleepTimer == null -> null
+                            sleepTimer.endAtMs == null -> "Fin canción"
+                            else -> formatTime((sleepTimer.endAtMs - now).coerceAtLeast(0L) + 999)
+                        }
+                        if (label != null) {
+                            Spacer(Modifier.size(6.dp))
+                            Text(label)
+                        }
+                    }
+                    DropdownMenu(expanded = sleepMenuOpen, onDismissRequest = { sleepMenuOpen = false }) {
+                        Text(
+                            "Detener la música en…",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        listOf(5, 10, 15, 30, 45, 60, 90).forEach { minutes ->
+                            DropdownMenuItem(
+                                text = { Text("$minutes minutos") },
+                                onClick = {
+                                    sleepMenuOpen = false
+                                    onSleepTimer(minutes)
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Al terminar la canción") },
+                            onClick = {
+                                sleepMenuOpen = false
+                                onSleepTimer(PlaybackService.END_OF_TRACK)
+                            },
+                        )
+                        if (sleepTimer != null) {
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Desactivar temporizador") },
+                                leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
+                                onClick = {
+                                    sleepMenuOpen = false
+                                    onSleepTimer(0)
+                                },
+                            )
+                        }
+                    }
                 }
                 // Velocidad de reproducción
                 Box {
@@ -1154,6 +1285,7 @@ private fun NowPlayingScreen(
                             )
                         }
                     }
+                }
                 }
             }
             Spacer(Modifier.weight(1f))
