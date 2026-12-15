@@ -1,6 +1,7 @@
 package com.juniorbp20.reproductor.ui
 
 import android.Manifest
+import androidx.compose.material.icons.filled.SmartDisplay
 import android.app.Activity
 import androidx.activity.result.IntentSenderRequest
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -127,7 +128,7 @@ import com.juniorbp20.reproductor.PlayerState
 import com.juniorbp20.reproductor.PlayerViewModel
 import com.juniorbp20.reproductor.Song
 
-private enum class Screen { SONGS, FOLDERS, DOWNLOADS, SETTINGS, ABOUT }
+private enum class Screen { SONGS, FOLDERS, DOWNLOADS, YOUTUBE, SETTINGS, ABOUT }
 
 @Composable
 fun ReproductorApp(
@@ -384,6 +385,8 @@ fun ReproductorApp(
 
             Screen.DOWNLOADS -> DownloadsScreen(onMenu = openDrawer, miniPlayer = miniPlayer)
 
+            Screen.YOUTUBE -> YouTubeScreen(onClose = { screen = Screen.SONGS })
+
             Screen.SETTINGS -> SettingsScreen(
                 settings = settings,
                 onChange = vm::updateSettings,
@@ -438,6 +441,13 @@ private fun AppDrawer(
             icon = { Icon(Icons.Filled.Download, contentDescription = null) },
             selected = current == Screen.DOWNLOADS,
             onClick = { onSelect(Screen.DOWNLOADS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("YouTube") },
+            icon = { Icon(Icons.Filled.SmartDisplay, contentDescription = null) },
+            selected = current == Screen.YOUTUBE,
+            onClick = { onSelect(Screen.YOUTUBE) },
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
