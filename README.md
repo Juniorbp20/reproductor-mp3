@@ -14,6 +14,7 @@ Reproductor de música local para Android (pensado para Google Pixel), escrito e
 - La pantalla principal es Carpetas; el filtro de carpetas se recuerda al cerrar la app.
 - Selección múltiple, velocidad de reproducción, deslizar para cambiar de canción y temporizador de apagado.
 - Ajustes: tema, colores dinámicos, orden, ocultar audios cortos, pausar al desconectar auriculares, saltar silencios, pantalla encendida y actualizaciones.
+- Descargar (proyecto de clase): pegue un enlace o compártalo desde otra app; con yt-dlp (youtubedl-android) y FFmpeg obtiene título y miniatura, permite elegir audio (MP3 320, M4A, FLAC, OPUS, WAV) o vídeo (MP4) y descarga en segundo plano a Music/Reproductor o Movies/Reproductor. Los enlaces de YouTube y YouTube Music están bloqueados.
 - Importar música: copia a la carpeta Música los archivos de audio elegidos (Descargas, Google Drive, USB…).
 - Gestión de archivos: cambiar nombre, mover y eliminar canciones; crear, renombrar y eliminar carpetas (Android pide confirmación).
 - Actualización automática: al abrirse, la app busca una versión nueva publicada desde la rama principal y ofrece instalarla.

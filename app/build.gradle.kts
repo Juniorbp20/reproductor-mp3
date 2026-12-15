@@ -17,6 +17,12 @@ android {
         val buildNumber = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
         versionCode = buildNumber
         versionName = "1.$buildNumber"
+
+        // youtubedl-android incluye Python y FFmpeg nativos: solo se empaqueta la
+        // arquitectura del Pixel (arm64) para que el APK pese menos.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -52,6 +58,13 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    packaging {
+        // Requisito de youtubedl-android: las librerías nativas se extraen al instalar.
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -77,6 +90,11 @@ dependencies {
     implementation("androidx.media3:media3-session:$media3")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // Motor de descarga: yt-dlp + FFmpeg empaquetados para Android
+    val youtubedl = "0.18.1"
+    implementation("io.github.junkfood02.youtubedl-android:library:$youtubedl")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$youtubedl")
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0")
 }

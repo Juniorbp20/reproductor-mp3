@@ -1,6 +1,8 @@
 package com.juniorbp20.reproductor
 
 import android.Manifest
+import android.content.Intent
+import com.juniorbp20.reproductor.download.MediaDownloader
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +22,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleShareIntent(intent)
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
             ReproductorTheme(theme = settings.theme, dynamicColor = settings.dynamicColor) {
@@ -30,6 +33,18 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    /** Enlace compartido desde otra app: se abre en la pantalla Descargar. */
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val url = MediaDownloader.extractUrl(intent.getStringExtra(Intent.EXTRA_TEXT)) ?: return
+        vm.setSharedUrl(url)
     }
 
     private fun audioPermission(): String =
