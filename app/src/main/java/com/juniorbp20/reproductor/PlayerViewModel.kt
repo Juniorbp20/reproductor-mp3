@@ -193,6 +193,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         settingsRepo.saveFolderFilter(folders)
     }
 
+    private val _sharedUrl = MutableStateFlow<String?>(null)
+    /** Enlace recibido con «Compartir», pendiente de abrir en Descargar. */
+    val sharedUrl: StateFlow<String?> = _sharedUrl.asStateFlow()
+
+    fun setSharedUrl(url: String?) {
+        _sharedUrl.value = url
+    }
+
     fun updateSettings(settings: AppSettings) {
         _settings.value = settings
         settingsRepo.save(settings)
