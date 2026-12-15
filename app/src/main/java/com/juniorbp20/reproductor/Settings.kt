@@ -30,6 +30,8 @@ data class AppSettings(
     val autoCheckUpdates: Boolean = true,
     /** Mantener la pantalla encendida en la pantalla de reproducción. */
     val keepScreenOn: Boolean = false,
+    /** Al abrir la app, preparar la última canción en el punto donde se quedó. */
+    val resumeLast: Boolean = true,
 )
 
 class SettingsRepository(context: Context) {
@@ -52,6 +54,7 @@ class SettingsRepository(context: Context) {
         skipSilence = prefs.getBoolean(KEY_SKIP_SILENCE, false),
         autoCheckUpdates = prefs.getBoolean(KEY_AUTO_UPDATES, true),
         keepScreenOn = prefs.getBoolean(KEY_SCREEN_ON, false),
+        resumeLast = prefs.getBoolean(KEY_RESUME, true),
     )
 
     fun save(settings: AppSettings) {
@@ -64,6 +67,7 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_SKIP_SILENCE, settings.skipSilence)
             .putBoolean(KEY_AUTO_UPDATES, settings.autoCheckUpdates)
             .putBoolean(KEY_SCREEN_ON, settings.keepScreenOn)
+            .putBoolean(KEY_RESUME, settings.resumeLast)
             .apply()
     }
 
@@ -96,6 +100,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_DYNAMIC = "colores_dinamicos"
         private const val KEY_AUTO_UPDATES = "buscar_actualizaciones"
         private const val KEY_SCREEN_ON = "pantalla_encendida"
+        private const val KEY_RESUME = "continuar_ultima"
         private const val KEY_FOLDER_FILTER = "filtro_carpetas"
         private const val KEY_SPEED = "velocidad"
         private const val KEY_EMPTY_FOLDERS = "carpetas_vacias"

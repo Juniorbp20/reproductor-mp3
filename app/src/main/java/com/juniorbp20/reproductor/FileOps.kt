@@ -17,6 +17,9 @@ sealed interface FileOp {
 
     /** Mueve todas las canciones de [from] a la carpeta [to] (renombrar carpeta). */
     data class RenameFolder(val songs: List<Song>, val from: String, val to: String) : FileOp
+
+    /** Cambia las etiquetas título, artista y álbum dentro del archivo. */
+    data class EditTags(val song: Song, val title: String, val artist: String, val album: String) : FileOp
 }
 
 object FileOps {
@@ -81,6 +84,7 @@ object FileOps {
         is FileOp.RenameSong -> listOf(song)
         is FileOp.MoveSongs -> songs
         is FileOp.RenameFolder -> songs
+        is FileOp.EditTags -> listOf(song)
     }
 
     /** Diálogo del sistema que pide permiso para modificar o borrar los archivos. */
@@ -125,6 +129,8 @@ object FileOps {
                     put(MediaStore.Audio.Media.RELATIVE_PATH, "${op.targetFolder.trim('/')}/")
                 })
             }
+
+            is FileOp.EditTags -> if (!TagEditor.write(context, op)) failures++
 
             is FileOp.RenameFolder -> op.songs.forEach { song ->
                 // Mantiene las subcarpetas: "Music/Rock/80s" -> "Music/Clásicos/80s"

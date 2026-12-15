@@ -115,6 +115,16 @@ import coil.compose.AsyncImage
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
@@ -142,7 +152,10 @@ import com.juniorbp20.reproductor.PlayerState
 import com.juniorbp20.reproductor.PlayerViewModel
 import com.juniorbp20.reproductor.Song
 
-private enum class Screen { SONGS, FOLDERS, SETTINGS, ABOUT }
+private enum class Screen { SONGS, FOLDERS, PLAYLISTS, ARTISTS, ALBUMS, PLAYLIST, SETTINGS, ABOUT }
+
+/** Pantallas que se abren desde el menú lateral y muestran el reproductor mini. */
+private val MAIN_SCREENS = setOf(Screen.SONGS, Screen.FOLDERS, Screen.PLAYLISTS, Screen.ARTISTS, Screen.ALBUMS)
 
 @Composable
 fun ReproductorApp(
@@ -214,6 +227,17 @@ fun ReproductorApp(
     val folders by vm.folders.collectAsStateWithLifecycle()
     val folderFilter by vm.folderFilter.collectAsStateWithLifecycle()
     val sleepTimer by vm.sleepTimer.collectAsStateWithLifecycle()
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val favoriteSongs by vm.favoriteSongs.collectAsStateWithLifecycle()
+    val recentSongs by vm.recentSongs.collectAsStateWithLifecycle()
+    val mostPlayed by vm.mostPlayed.collectAsStateWithLifecycle()
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    val queueIndex by vm.queueIndex.collectAsStateWithLifecycle()
+    val artists by vm.artists.collectAsStateWithLifecycle()
+    val albums by vm.albums.collectAsStateWithLifecycle()
+    val eqInfo by vm.eqInfo.collectAsStateWithLifecycle()
+    val eq by vm.eq.collectAsStateWithLifecycle()
     var fileDialog by remember { mutableStateOf<FileDialog?>(null) }
 
     // Diálogo del sistema que confirma borrar o modificar archivos.
@@ -291,6 +315,51 @@ fun ReproductorApp(
             },
             onDismiss = { fileDialog = null },
         )
+        is FileDialog.AddToPlaylist -> AddToPlaylistDialog(
+            count = d.songs.size,
+            playlists = playlists,
+            onPick = {
+                vm.addToPlaylist(it.id, d.songs)
+                fileDialog = null
+            },
+            onNew = { fileDialog = FileDialog.NewPlaylist(d.songs) },
+            onDismiss = { fileDialog = null },
+        )
+        is FileDialog.EditTags -> EditTagsDialog(
+            song = d.song,
+            onConfirm = { title, artist, album -> runFileOp(FileOp.EditTags(d.song, title, artist, album)) },
+            onDismiss = { fileDialog = null },
+        )
+        is FileDialog.NewPlaylist -> TextInputDialog(
+            title = "Nueva lista",
+            initial = "",
+            label = "Nombre de la lista",
+            confirmLabel = "Crear",
+            onConfirm = {
+                vm.createPlaylist(it, d.songs)
+                fileDialog = null
+            },
+            onDismiss = { fileDialog = null },
+        )
+        is FileDialog.RenamePlaylist -> TextInputDialog(
+            title = "Renombrar lista",
+            initial = d.name,
+            label = "Nombre",
+            confirmLabel = "Guardar",
+            onConfirm = {
+                vm.renamePlaylist(d.id, it)
+                fileDialog = null
+            },
+            onDismiss = { fileDialog = null },
+        )
+        is FileDialog.DeletePlaylist -> ConfirmDeletePlaylistDialog(
+            name = d.name,
+            onConfirm = {
+                vm.deletePlaylist(d.id)
+                fileDialog = null
+            },
+            onDismiss = { fileDialog = null },
+        )
         is FileDialog.DeleteFolders -> ConfirmDeleteFolderDialog(
             folders = d.folders,
             count = d.count,
@@ -309,26 +378,79 @@ fun ReproductorApp(
     }
     val onSongAction: (Song, SongAction) -> Unit = { song, action ->
         when (action) {
+            SongAction.PLAY_NEXT -> vm.playNext(listOf(song))
+            SongAction.ADD_QUEUE -> vm.addToQueue(listOf(song))
+            SongAction.ADD_PLAYLIST -> fileDialog = FileDialog.AddToPlaylist(listOf(song))
+            SongAction.FAVORITE -> vm.toggleFavorite(song.id)
+            SongAction.EDIT_TAGS -> fileDialog = FileDialog.EditTags(song)
             SongAction.RENAME -> fileDialog = FileDialog.RenameSong(song)
             SongAction.MOVE -> fileDialog = FileDialog.MoveSongs(listOf(song))
             SongAction.DELETE -> runFileOp(FileOp.DeleteSongs(listOf(song)))
         }
     }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var showQueue by rememberSaveable { mutableStateOf(false) }
+    var showEq by rememberSaveable { mutableStateOf(false) }
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
+    // Lista abierta en la pantalla PLAYLIST (id propio o una de SmartList).
+    var openList by rememberSaveable { mutableStateOf<String?>(null) }
     // La pantalla principal es Carpetas.
     var screen by rememberSaveable { mutableStateOf(Screen.FOLDERS) }
     // Última pantalla principal (Carpetas o Canciones), para volver desde Ajustes.
     var lastMain by rememberSaveable { mutableStateOf(Screen.FOLDERS) }
     LaunchedEffect(screen) {
-        if (screen == Screen.SONGS || screen == Screen.FOLDERS) lastMain = screen
+        if (screen in MAIN_SCREENS) lastMain = screen
     }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
+    if (showEq) {
+        EqualizerScreen(
+            info = eqInfo,
+            eq = eq,
+            onChange = vm::setEq,
+            onRefreshInfo = vm::refreshEqInfo,
+            onBack = { showEq = false },
+        )
+        return
+    }
+    if (showPlayer && state.currentSongId != null && showLyrics) {
+        LyricsScreen(
+            state = state,
+            lyrics = lyrics,
+            onLoad = vm::loadLyrics,
+            onSeek = { vm.seekTo(it) },
+            onClose = { showLyrics = false },
+        )
+        return
+    }
+    if (showPlayer && state.currentSongId != null && showQueue) {
+        QueueScreen(
+            queue = queue,
+            currentIndex = queueIndex,
+            onClose = { showQueue = false },
+            onPlay = vm::playQueueItem,
+            onMove = vm::moveQueueItem,
+            onRemove = vm::removeQueueItem,
+            onClearUpcoming = vm::clearUpcoming,
+        )
+        return
+    }
     if (showPlayer && state.currentSongId != null) {
         BackHandler { showPlayer = false }
         NowPlayingScreen(
             state = state,
+            isFavorite = state.currentSongId in favorites,
+            onToggleFavorite = { state.currentSongId?.let(vm::toggleFavorite) },
+            onOpenQueue = { showQueue = true },
+            onOpenEqualizer = { showEq = true },
+            onOpenLyrics = { showLyrics = true },
+            onAddToPlaylist = {
+                songs.firstOrNull { it.id == state.currentSongId }?.let {
+                    fileDialog = FileDialog.AddToPlaylist(listOf(it))
+                }
+            },
             onClose = { showPlayer = false },
             onPlayPause = vm::togglePlayPause,
             onNext = { vm.next() },
@@ -349,7 +471,11 @@ fun ReproductorApp(
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
     // El filtro de carpetas solo cambia cuando el usuario lo quita; Atrás no lo borra.
     BackHandler(enabled = !drawerState.isOpen && screen != Screen.FOLDERS) {
-        screen = if (screen == Screen.SONGS) Screen.FOLDERS else lastMain
+        screen = when (screen) {
+            Screen.SONGS, Screen.PLAYLISTS, Screen.ARTISTS, Screen.ALBUMS -> Screen.FOLDERS
+            Screen.PLAYLIST -> lastMain
+            else -> lastMain
+        }
     }
 
     val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
@@ -375,12 +501,15 @@ fun ReproductorApp(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = screen == Screen.SONGS || screen == Screen.FOLDERS,
+        gesturesEnabled = screen in MAIN_SCREENS,
         drawerContent = {
             AppDrawer(
                 current = screen,
                 songCount = songs.size,
                 folderCount = folders.size,
+                playlistCount = playlists.size,
+                artistCount = artists.size,
+                albumCount = albums.size,
                 onSelect = { target ->
                     screen = target
                     scope.launch { drawerState.close() }
@@ -406,7 +535,88 @@ fun ReproductorApp(
                 onSongAction = onSongAction,
                 onMoveSongs = { fileDialog = FileDialog.MoveSongs(it) },
                 onDeleteSongs = { runFileOp(FileOp.DeleteSongs(it)) },
+                favorites = favorites,
+                onAddToPlaylist = { fileDialog = FileDialog.AddToPlaylist(it) },
+                onPlayNext = vm::playNext,
+                onAddToQueue = vm::addToQueue,
+                onFavorite = { list -> vm.setFavorite(list, favorite = !list.all { it.id in favorites }) },
             )
+
+            Screen.PLAYLISTS -> PlaylistsScreen(
+                playlists = playlists,
+                favoriteCount = favoriteSongs.size,
+                recentCount = recentSongs.size,
+                mostPlayedCount = mostPlayed.size,
+                menu = menuActions,
+                miniPlayer = miniPlayer,
+                onOpen = {
+                    openList = it
+                    screen = Screen.PLAYLIST
+                },
+                onNewPlaylist = { fileDialog = FileDialog.NewPlaylist(emptyList()) },
+                onRename = { fileDialog = FileDialog.RenamePlaylist(it.id, it.name) },
+                onDelete = { fileDialog = FileDialog.DeletePlaylist(it.id, it.name) },
+            )
+
+            Screen.PLAYLIST -> {
+                val id = openList
+                val own = playlists.firstOrNull { it.id == id }
+                val back = { screen = lastMain }
+                val listSongs = when {
+                    id == SmartList.FAVORITES -> favoriteSongs
+                    id == SmartList.RECENT -> recentSongs
+                    id == SmartList.MOST_PLAYED -> mostPlayed.map { it.first }
+                    id?.startsWith(BrowseList.ARTIST) == true ->
+                        artists.firstOrNull { it.first == id.removePrefix(BrowseList.ARTIST) }?.second.orEmpty()
+                    id?.startsWith(BrowseList.ALBUM) == true ->
+                        albums.firstOrNull { it.name == id.removePrefix(BrowseList.ALBUM) }?.songs.orEmpty()
+                    else -> own?.let { vm.songsOf(it) } ?: emptyList()
+                }
+                if (id == null || (own == null && !id.startsWith("@"))) {
+                    LaunchedEffect(Unit) { back() }
+                } else {
+                    val plays = remember(mostPlayed) { mostPlayed.associate { it.first.id to it.second } }
+                    PlaylistDetailScreen(
+                        title = when {
+                            id == SmartList.FAVORITES -> "Favoritas"
+                            id == SmartList.RECENT -> "Recientes"
+                            id == SmartList.MOST_PLAYED -> "Más escuchadas"
+                            id.startsWith(BrowseList.ARTIST) -> id.removePrefix(BrowseList.ARTIST)
+                            id.startsWith(BrowseList.ALBUM) -> id.removePrefix(BrowseList.ALBUM)
+                            else -> own?.name ?: ""
+                        },
+                        songs = listSongs,
+                        editable = own != null,
+                        currentSongId = state.currentSongId,
+                        favorites = favorites,
+                        supporting = { song ->
+                            when {
+                                id == SmartList.MOST_PLAYED -> {
+                                    val n = plays[song.id] ?: 0
+                                    "${song.artist} · " + if (n == 1) "1 escucha" else "$n escuchas"
+                                }
+                                id.startsWith(BrowseList.ARTIST) -> "${song.album} · ${formatTime(song.durationMs)}"
+                                else -> null
+                            }
+                        },
+                        emptyText = when (id) {
+                            SmartList.FAVORITES -> "Aún no tiene favoritas. Pulse el corazón en la pantalla de reproducción o use el menú de una canción."
+                            SmartList.RECENT, SmartList.MOST_PLAYED -> "Aquí aparecerán las canciones que vaya escuchando."
+                            else -> if (id.startsWith("@")) "No hay canciones." else "Esta lista está vacía. Mantenga pulsadas canciones en «Canciones» y elija «Añadir a una lista»."
+                        },
+                        miniPlayer = miniPlayer,
+                        onBack = back,
+                        onPlayAll = { shuffle -> vm.playAll(listSongs, shuffle) },
+                        onSongClick = { song -> vm.play(song, listSongs) },
+                        onSongAction = onSongAction,
+                        onReorder = { ids -> own?.let { vm.reorderPlaylist(it.id, ids) } },
+                        onRemove = { song -> own?.let { vm.removeFromPlaylist(it.id, setOf(song.id)) } },
+                        onRename = own?.let { p -> { fileDialog = FileDialog.RenamePlaylist(p.id, p.name) } },
+                        onDelete = own?.let { p -> { fileDialog = FileDialog.DeletePlaylist(p.id, p.name) } },
+                        onClearHistory = if (id == SmartList.RECENT || id == SmartList.MOST_PLAYED) vm::clearHistory else null,
+                    )
+                }
+            }
 
             Screen.FOLDERS -> FoldersScreen(
                 folders = folders,
@@ -429,7 +639,28 @@ fun ReproductorApp(
                 settings = settings,
                 onChange = vm::updateSettings,
                 onCheckUpdates = menuActions.onCheckUpdates,
+                onOpenEqualizer = { showEq = true },
                 onBack = { screen = lastMain },
+            )
+
+            Screen.ARTISTS -> ArtistsScreen(
+                artists = artists,
+                menu = menuActions,
+                miniPlayer = miniPlayer,
+                onOpen = {
+                    openList = BrowseList.ARTIST + it
+                    screen = Screen.PLAYLIST
+                },
+            )
+
+            Screen.ALBUMS -> AlbumsScreen(
+                albums = albums,
+                menu = menuActions,
+                miniPlayer = miniPlayer,
+                onOpen = {
+                    openList = BrowseList.ALBUM + it
+                    screen = Screen.PLAYLIST
+                },
             )
 
             Screen.ABOUT -> AboutScreen(onBack = { screen = lastMain })
@@ -437,7 +668,7 @@ fun ReproductorApp(
     }
 }
 
-private class MenuActions(
+internal class MenuActions(
     val onMenu: () -> Unit,
     val onRefresh: () -> Unit,
     val onSettings: () -> Unit,
@@ -451,6 +682,9 @@ private fun AppDrawer(
     current: Screen,
     songCount: Int,
     folderCount: Int,
+    playlistCount: Int,
+    artistCount: Int,
+    albumCount: Int,
     onSelect: (Screen) -> Unit,
     onImport: () -> Unit,
 ) {
@@ -475,6 +709,30 @@ private fun AppDrawer(
             icon = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
             selected = current == Screen.SONGS,
             onClick = { onSelect(Screen.SONGS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Listas y favoritas") },
+            badge = { Text("$playlistCount") },
+            icon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
+            selected = current == Screen.PLAYLISTS,
+            onClick = { onSelect(Screen.PLAYLISTS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Artistas") },
+            badge = { Text("$artistCount") },
+            icon = { Icon(Icons.Filled.Person, contentDescription = null) },
+            selected = current == Screen.ARTISTS,
+            onClick = { onSelect(Screen.ARTISTS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Álbumes") },
+            badge = { Text("$albumCount") },
+            icon = { Icon(Icons.Filled.Album, contentDescription = null) },
+            selected = current == Screen.ALBUMS,
+            onClick = { onSelect(Screen.ALBUMS) },
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         NavigationDrawerItem(
@@ -505,7 +763,7 @@ private fun AppDrawer(
 /** Barra superior común: botón de menú, título y menú de tres puntos. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainTopBar(title: String, subtitle: String, menu: MenuActions) {
+internal fun MainTopBar(title: String, subtitle: String, menu: MenuActions) {
     var overflowOpen by remember { mutableStateOf(false) }
     TopAppBar(
         navigationIcon = {
@@ -608,6 +866,11 @@ private fun LibraryScreen(
     onSongAction: (Song, SongAction) -> Unit,
     onMoveSongs: (List<Song>) -> Unit,
     onDeleteSongs: (List<Song>) -> Unit,
+    favorites: Set<Long>,
+    onAddToPlaylist: (List<Song>) -> Unit,
+    onPlayNext: (List<Song>) -> Unit,
+    onAddToQueue: (List<Song>) -> Unit,
+    onFavorite: (List<Song>) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(songs, query) {
@@ -639,16 +902,54 @@ private fun LibraryScreen(
                             Icon(Icons.Filled.PlayArrow, contentDescription = "Reproducir selección")
                         }
                         IconButton(onClick = {
-                            onMoveSongs(selectedSongs)
+                            onAddToPlaylist(selectedSongs)
                             selectedIds = emptySet()
                         }) {
-                            Icon(Icons.Filled.DriveFileMove, contentDescription = "Mover selección")
+                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Añadir a una lista")
                         }
-                        IconButton(onClick = {
-                            onDeleteSongs(selectedSongs)
-                            selectedIds = emptySet()
-                        }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Eliminar selección")
+                        Box {
+                            var more by remember { mutableStateOf(false) }
+                            IconButton(onClick = { more = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Más acciones")
+                            }
+                            val act: (action: (List<Song>) -> Unit) -> Unit = { action ->
+                                more = false
+                                action(selectedSongs)
+                                selectedIds = emptySet()
+                            }
+                            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Reproducir a continuación") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null) },
+                                    onClick = { act(onPlayNext) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Añadir a la cola") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
+                                    onClick = { act(onAddToQueue) },
+                                )
+                                val allFav = selectedSongs.isNotEmpty() && selectedSongs.all { it.id in favorites }
+                                DropdownMenuItem(
+                                    text = { Text(if (allFav) "Quitar de Favoritas" else "Añadir a Favoritas") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (allFav) Icons.Filled.FavoriteBorder else Icons.Filled.Favorite,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = { act(onFavorite) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Mover a carpeta") },
+                                    leadingIcon = { Icon(Icons.Filled.DriveFileMove, contentDescription = null) },
+                                    onClick = { act(onMoveSongs) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Eliminar") },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                    onClick = { act(onDeleteSongs) },
+                                )
+                            }
                         }
                     }
                 } else {
@@ -740,6 +1041,7 @@ private fun LibraryScreen(
                             },
                             onLongClick = { selectedIds = selectedIds + song.id },
                             onAction = { onSongAction(song, it) },
+                            isFavorite = song.id in favorites,
                         )
                     }
                 }
@@ -751,7 +1053,7 @@ private fun LibraryScreen(
 /** Barra superior que se muestra mientras hay elementos seleccionados. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectionTopBar(
+internal fun SelectionTopBar(
     count: Int,
     onClose: () -> Unit,
     onSelectAll: () -> Unit,
@@ -919,7 +1221,7 @@ private fun FoldersScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -946,6 +1248,7 @@ private fun SettingsScreen(
     settings: AppSettings,
     onChange: (AppSettings) -> Unit,
     onCheckUpdates: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onBack: () -> Unit,
 ) {
     SubScreen("Ajustes", onBack) {
@@ -984,6 +1287,17 @@ private fun SettingsScreen(
             subtitle = "Omite las partes en silencio de las canciones.",
             checked = settings.skipSilence,
         ) { onChange(settings.copy(skipSilence = it)) }
+        ListItem(
+            modifier = Modifier.clickable(onClick = onOpenEqualizer),
+            leadingContent = { Icon(Icons.Filled.GraphicEq, contentDescription = null) },
+            headlineContent = { Text("Ecualizador") },
+            supportingContent = { Text("Preajustes, bandas y refuerzo de graves.") },
+        )
+        SwitchRow(
+            title = "Continuar donde lo dejó",
+            subtitle = "Al abrir la app, deja preparada la última canción en el mismo punto.",
+            checked = settings.resumeLast,
+        ) { onChange(settings.copy(resumeLast = it)) }
         SwitchRow(
             title = "Mantener la pantalla encendida",
             subtitle = "Mientras está abierta la pantalla de reproducción.",
@@ -1064,7 +1378,7 @@ private fun AboutScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SongRow(
+internal fun SongRow(
     song: Song,
     isCurrent: Boolean,
     selecting: Boolean,
@@ -1072,6 +1386,9 @@ private fun SongRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onAction: (SongAction) -> Unit,
+    isFavorite: Boolean = false,
+    supporting: String? = null,
+    extraMenu: @Composable (closeMenu: () -> Unit) -> Unit = {},
 ) {
     val accent = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
     var menuOpen by remember { mutableStateOf(false) }
@@ -1109,11 +1426,21 @@ private fun SongRow(
             )
         },
         supportingContent = {
-            Text(
-                "${song.artist} · ${formatTime(song.durationMs)}",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isFavorite) {
+                    Icon(
+                        Icons.Filled.Favorite,
+                        contentDescription = "Favorita",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp).padding(end = 2.dp),
+                    )
+                }
+                Text(
+                    supporting ?: "${song.artist} · ${formatTime(song.durationMs)}",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
         trailingContent = {
             if (!selecting) {
@@ -1122,6 +1449,38 @@ private fun SongRow(
                         Icon(Icons.Filled.MoreVert, contentDescription = "Opciones de la canción")
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Reproducir a continuación") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null) },
+                            onClick = { menuOpen = false; onAction(SongAction.PLAY_NEXT) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Añadir a la cola") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
+                            onClick = { menuOpen = false; onAction(SongAction.ADD_QUEUE) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Añadir a una lista…") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null) },
+                            onClick = { menuOpen = false; onAction(SongAction.ADD_PLAYLIST) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (isFavorite) "Quitar de Favoritas" else "Añadir a Favoritas") },
+                            leadingIcon = {
+                                Icon(
+                                    if (isFavorite) Icons.Filled.FavoriteBorder else Icons.Filled.Favorite,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = { menuOpen = false; onAction(SongAction.FAVORITE) },
+                        )
+                        extraMenu { menuOpen = false }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Editar etiquetas") },
+                            leadingIcon = { Icon(Icons.Filled.Sell, contentDescription = null) },
+                            onClick = { menuOpen = false; onAction(SongAction.EDIT_TAGS) },
+                        )
                         DropdownMenuItem(
                             text = { Text("Cambiar nombre") },
                             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
@@ -1145,7 +1504,7 @@ private fun SongRow(
 }
 
 @Composable
-private fun MiniPlayer(
+internal fun MiniPlayer(
     state: PlayerState,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -1194,6 +1553,12 @@ private fun MiniPlayer(
 @Composable
 private fun NowPlayingScreen(
     state: PlayerState,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onAddToPlaylist: () -> Unit,
     onClose: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -1445,13 +1810,40 @@ private fun NowPlayingScreen(
                     )
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = if (isFavorite) "Quitar de Favoritas" else "Añadir a Favoritas",
+                        tint = if (isFavorite) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onAddToPlaylist) {
+                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Añadir a una lista")
+                }
+                IconButton(onClick = onOpenLyrics) {
+                    Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = "Letra")
+                }
+                IconButton(onClick = onOpenEqualizer) {
+                    Icon(Icons.Filled.GraphicEq, contentDescription = "Ecualizador")
+                }
+                IconButton(onClick = onOpenQueue) {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Cola de reproducción")
+                }
+            }
             Spacer(Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun Artwork(
+internal fun Artwork(
     uri: Uri?,
     size: Dp?,
     modifier: Modifier = Modifier,
@@ -1484,7 +1876,7 @@ private fun Artwork(
 private fun formatSpeed(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
 
-private fun formatTime(ms: Long): String {
+internal fun formatTime(ms: Long): String {
     val totalSeconds = ms / 1000
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60

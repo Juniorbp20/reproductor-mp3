@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.juniorbp20.reproductor.FileOps
 import com.juniorbp20.reproductor.Song
 
-enum class SongAction { RENAME, MOVE, DELETE }
+enum class SongAction { PLAY_NEXT, ADD_QUEUE, ADD_PLAYLIST, FAVORITE, EDIT_TAGS, RENAME, MOVE, DELETE }
 
 /** Diálogo abierto en ese momento para gestionar archivos o carpetas. */
 sealed interface FileDialog {
@@ -37,6 +37,11 @@ sealed interface FileDialog {
     data class ImportTo(val sources: List<android.net.Uri>) : FileDialog
     data class RenameFolder(val folder: String) : FileDialog
     data class DeleteFolders(val folders: List<String>, val count: Int) : FileDialog
+    data class AddToPlaylist(val songs: List<Song>) : FileDialog
+    data class EditTags(val song: Song) : FileDialog
+    data class NewPlaylist(val songs: List<Song>) : FileDialog
+    data class RenamePlaylist(val id: String, val name: String) : FileDialog
+    data class DeletePlaylist(val id: String, val name: String) : FileDialog
 }
 
 @Composable
@@ -65,6 +70,37 @@ fun TextInputDialog(
                 onClick = { onConfirm(text.trim()) },
                 enabled = text.isNotBlank() && text.trim() != initial,
             ) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+/** Editar título, artista y álbum de una canción. */
+@Composable
+fun EditTagsDialog(song: Song, onConfirm: (title: String, artist: String, album: String) -> Unit, onDismiss: () -> Unit) {
+    var title by remember { mutableStateOf(song.title) }
+    var artist by remember { mutableStateOf(if (song.artist == "Artista desconocido") "" else song.artist) }
+    var album by remember { mutableStateOf(song.album) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar etiquetas") },
+        text = {
+            Column {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Título") }, singleLine = true)
+                OutlinedTextField(value = artist, onValueChange = { artist = it }, label = { Text("Artista") }, singleLine = true)
+                OutlinedTextField(value = album, onValueChange = { album = it }, label = { Text("Álbum") }, singleLine = true)
+                Text(
+                    "Se guardan dentro del archivo; Android pedirá permiso para modificarlo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(title.trim(), artist.trim(), album.trim()) },
+                enabled = title.isNotBlank(),
+            ) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
