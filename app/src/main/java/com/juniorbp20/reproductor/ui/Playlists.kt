@@ -21,7 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.PlaylistRemove
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClearAll
@@ -332,7 +332,7 @@ internal fun PlaylistDetailScreen(
                                             DropdownMenuItem(
                                                 text = { Text("Quitar de esta lista") },
                                                 leadingIcon = {
-                                                    Icon(Icons.AutoMirrored.Filled.PlaylistRemove, contentDescription = null)
+                                                    Icon(Icons.Filled.RemoveCircleOutline, contentDescription = null)
                                                 },
                                                 onClick = { close(); onRemove(song) },
                                             )

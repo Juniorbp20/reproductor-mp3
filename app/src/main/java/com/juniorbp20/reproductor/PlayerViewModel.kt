@@ -468,16 +468,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun previousTrack() = controller?.seekToPreviousMediaItem()
 
     private val _sleepTimer = MutableStateFlow<SleepTimer?>(null)
-    /** Una canción de la cola de reproducción. [key] es único aunque la canción se repita. */
-data class QueueEntry(
-    val key: String,
-    val songId: Long?,
-    val title: String,
-    val artist: String,
-    val artworkUri: Uri?,
-)
-
-/** Temporizador de apagado activo (null si no hay). */
+    /** Temporizador de apagado activo (null si no hay). */
     val sleepTimer: StateFlow<SleepTimer?> = _sleepTimer.asStateFlow()
 
     /** [minutes] > 0 para un tiempo, [PlaybackService.END_OF_TRACK] para el final de la canción, 0 para cancelar. */
