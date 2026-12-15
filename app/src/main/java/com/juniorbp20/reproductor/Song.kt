@@ -14,6 +14,9 @@ data class Song(
     val durationMs: Long,
     val uri: Uri,
     val artworkUri: Uri,
+    /** Carpeta donde está el archivo, p. ej. "Music/Rock". */
+    val folder: String,
+    val dateAddedSec: Long,
 )
 
 object SongRepository {
@@ -21,6 +24,7 @@ object SongRepository {
     private val albumArtBase: Uri = Uri.parse("content://media/external/audio/albumart")
 
     /** Lee todas las canciones guardadas en el teléfono desde MediaStore. */
+    @Suppress("DEPRECATION")
     fun loadSongs(context: Context): List<Song> {
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -34,6 +38,12 @@ object SongRepository {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DATE_ADDED,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Audio.Media.RELATIVE_PATH
+            } else {
+                MediaStore.Audio.Media.DATA
+            },
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
@@ -47,6 +57,8 @@ object SongRepository {
                 val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val pathCol = cursor.getColumnIndexOrThrow(projection.last())
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val artist = cursor.getString(artistCol)
@@ -64,9 +76,23 @@ object SongRepository {
                         artworkUri = ContentUris.withAppendedId(
                             albumArtBase, cursor.getLong(albumIdCol)
                         ),
+                        folder = folderOf(cursor.getString(pathCol)),
+                        dateAddedSec = cursor.getLong(dateCol),
                     )
                 }
             }
         return songs
+    }
+
+    /** Convierte RELATIVE_PATH ("Music/Rock/") o la ruta completa antigua en "Music/Rock". */
+    private fun folderOf(path: String?): String {
+        if (path.isNullOrBlank()) return "Otros"
+        val dir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            path
+        } else {
+            path.substringBeforeLast('/', "")
+                .removePrefix("/storage/emulated/0")
+        }
+        return dir.trim('/').ifEmpty { "Almacenamiento interno" }
     }
 }

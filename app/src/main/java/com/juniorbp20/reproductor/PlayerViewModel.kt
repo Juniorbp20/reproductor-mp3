@@ -14,7 +14,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
@@ -36,7 +39,19 @@ data class PlayerState(
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _songs = MutableStateFlow<List<Song>>(emptyList())
-    val songs: StateFlow<List<Song>> = _songs.asStateFlow()
+
+    private val settingsRepo = SettingsRepository(app)
+    private val _settings = MutableStateFlow(settingsRepo.load())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    /** Canciones ya filtradas y ordenadas según los ajustes. */
+    val songs: StateFlow<List<Song>> = combine(_songs, _settings) { all, s -> all.applySettings(s) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun updateSettings(settings: AppSettings) {
+        _settings.value = settings
+        settingsRepo.save(settings)
+    }
 
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
