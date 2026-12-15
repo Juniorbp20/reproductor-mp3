@@ -1,0 +1,919 @@
+package com.juniorbp20.reproductor.ui
+
+import android.Manifest
+import android.widget.Toast
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.juniorbp20.reproductor.Updater
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.Player
+import coil.compose.AsyncImage
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import com.juniorbp20.reproductor.AppSettings
+import com.juniorbp20.reproductor.BuildConfig
+import com.juniorbp20.reproductor.SortOrder
+import kotlinx.coroutines.launch
+import com.juniorbp20.reproductor.PlayerState
+import com.juniorbp20.reproductor.PlayerViewModel
+import com.juniorbp20.reproductor.Song
+
+private enum class Screen { SONGS, FOLDERS, DOWNLOADS, SETTINGS, ABOUT }
+
+@Composable
+fun ReproductorApp(
+    audioPermission: String,
+    hasAudioPermission: () -> Boolean,
+    vm: PlayerViewModel = viewModel(),
+) {
+    var granted by remember { mutableStateOf(hasAudioPermission()) }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result -> granted = result[audioPermission] == true || hasAudioPermission() }
+
+    val permissionsToAsk = remember(audioPermission) {
+        buildList {
+            add(audioPermission)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
+    }
+
+    LaunchedEffect(Unit) { if (!granted) launcher.launch(permissionsToAsk) }
+    val context = LocalContext.current
+    val updateScope = rememberCoroutineScope()
+    // Al volver a la app: detecta si el permiso se concedió desde Ajustes y
+    // vuelve a leer la biblioteca por si se añadieron o borraron canciones.
+    LifecycleResumeEffect(Unit) {
+        granted = hasAudioPermission()
+        if (granted) vm.loadSongs()
+        // Cada vez que se entra en la app se busca una versión nueva.
+        updateScope.launch { vm.checkForUpdate(manual = false) }
+        onPauseOrDispose { }
+    }
+
+    val update by vm.update.collectAsStateWithLifecycle()
+    update?.let { info ->
+        AlertDialog(
+            onDismissRequest = vm::dismissUpdate,
+            title = { Text("Nueva versión disponible") },
+            text = {
+                Text(
+                    "Hay una versión nueva del Reproductor (${info.name}). " +
+                        "¿Desea descargarla e instalarla ahora?"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Updater.downloadAndInstall(context, info)
+                    vm.dismissUpdate()
+                }) { Text("Actualizar") }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissUpdate) { Text("Más tarde") }
+            },
+        )
+    }
+
+    if (!granted) {
+        PermissionScreen(onRequest = { launcher.launch(permissionsToAsk) })
+        return
+    }
+
+    val songs by vm.songs.collectAsStateWithLifecycle()
+    val loading by vm.loading.collectAsStateWithLifecycle()
+    val state by vm.player.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var screen by rememberSaveable { mutableStateOf(Screen.SONGS) }
+    var folder by rememberSaveable { mutableStateOf<String?>(null) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    if (showPlayer && state.currentSongId != null) {
+        BackHandler { showPlayer = false }
+        NowPlayingScreen(
+            state = state,
+            onClose = { showPlayer = false },
+            onPlayPause = vm::togglePlayPause,
+            onNext = { vm.next() },
+            onPrevious = { vm.previous() },
+            onSeek = { vm.seekTo(it) },
+            onShuffle = vm::toggleShuffle,
+            onRepeat = vm::cycleRepeat,
+        )
+        return
+    }
+
+    // Cuando termina una descarga, se vuelve a leer la biblioteca.
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) = vm.loadSongs()
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+
+    BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+    BackHandler(enabled = !drawerState.isOpen && (screen != Screen.SONGS || folder != null)) {
+        if (screen == Screen.SONGS) folder = null else screen = Screen.SONGS
+    }
+
+    val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
+    val menuActions = MenuActions(
+        onMenu = openDrawer,
+        onRefresh = vm::loadSongs,
+        onSettings = { screen = Screen.SETTINGS },
+        onAbout = { screen = Screen.ABOUT },
+        onCheckUpdates = {
+            updateScope.launch {
+                if (vm.checkForUpdate(manual = true) == null) {
+                    Toast.makeText(context, "Ya tiene la última versión", Toast.LENGTH_SHORT).show()
+                }
+            }
+        },
+    )
+    val miniPlayer: @Composable () -> Unit = {
+        if (state.currentSongId != null) {
+            MiniPlayer(state, vm::togglePlayPause, { vm.next() }, { showPlayer = true })
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = screen == Screen.SONGS || screen == Screen.FOLDERS,
+        drawerContent = {
+            AppDrawer(
+                current = screen,
+                songCount = songs.size,
+                folderCount = songs.map { it.folder }.distinct().size,
+                onSelect = { target ->
+                    if (target == Screen.SONGS) folder = null
+                    screen = target
+                    scope.launch { drawerState.close() }
+                },
+            )
+        },
+    ) {
+        when (screen) {
+            Screen.SONGS -> LibraryScreen(
+                songs = folder?.let { f -> songs.filter { it.folder == f } } ?: songs,
+                totalSongs = songs.size,
+                folder = folder,
+                loading = loading,
+                state = state,
+                menu = menuActions,
+                miniPlayer = miniPlayer,
+                onClearFolder = { folder = null },
+                onSongClick = { song, queue -> vm.play(song, queue) },
+            )
+
+            Screen.FOLDERS -> FoldersScreen(
+                songs = songs,
+                menu = menuActions,
+                miniPlayer = miniPlayer,
+                onFolderClick = {
+                    folder = it
+                    screen = Screen.SONGS
+                },
+            )
+
+            Screen.DOWNLOADS -> DownloadsScreen(onMenu = openDrawer, miniPlayer = miniPlayer)
+
+            Screen.SETTINGS -> SettingsScreen(
+                settings = settings,
+                onChange = vm::updateSettings,
+                onBack = { screen = Screen.SONGS },
+            )
+
+            Screen.ABOUT -> AboutScreen(onBack = { screen = Screen.SONGS })
+        }
+    }
+}
+
+private class MenuActions(
+    val onMenu: () -> Unit,
+    val onRefresh: () -> Unit,
+    val onSettings: () -> Unit,
+    val onAbout: () -> Unit,
+    val onCheckUpdates: () -> Unit,
+)
+
+@Composable
+private fun AppDrawer(
+    current: Screen,
+    songCount: Int,
+    folderCount: Int,
+    onSelect: (Screen) -> Unit,
+) {
+    ModalDrawerSheet {
+        Text(
+            "Reproductor",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
+        )
+        NavigationDrawerItem(
+            label = { Text("Canciones") },
+            badge = { Text("$songCount") },
+            icon = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
+            selected = current == Screen.SONGS,
+            onClick = { onSelect(Screen.SONGS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Carpetas") },
+            badge = { Text("$folderCount") },
+            icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+            selected = current == Screen.FOLDERS,
+            onClick = { onSelect(Screen.FOLDERS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Descargas") },
+            icon = { Icon(Icons.Filled.Download, contentDescription = null) },
+            selected = current == Screen.DOWNLOADS,
+            onClick = { onSelect(Screen.DOWNLOADS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
+        NavigationDrawerItem(
+            label = { Text("Ajustes") },
+            icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+            selected = current == Screen.SETTINGS,
+            onClick = { onSelect(Screen.SETTINGS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Acerca de") },
+            icon = { Icon(Icons.Filled.Info, contentDescription = null) },
+            selected = current == Screen.ABOUT,
+            onClick = { onSelect(Screen.ABOUT) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+    }
+}
+
+/** Barra superior común: botón de menú, título y menú de tres puntos. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainTopBar(title: String, subtitle: String, menu: MenuActions) {
+    var overflowOpen by remember { mutableStateOf(false) }
+    TopAppBar(
+        navigationIcon = {
+            IconButton(onClick = menu.onMenu) {
+                Icon(Icons.Filled.Menu, contentDescription = "Menú")
+            }
+        },
+        title = {
+            Column {
+                Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        actions = {
+            Box {
+                IconButton(onClick = { overflowOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Más opciones")
+                }
+                DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Actualizar biblioteca") },
+                        leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                        onClick = { overflowOpen = false; menu.onRefresh() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Ajustes") },
+                        leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                        onClick = { overflowOpen = false; menu.onSettings() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Buscar actualizaciones") },
+                        leadingIcon = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
+                        onClick = { overflowOpen = false; menu.onCheckUpdates() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Acerca de") },
+                        leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                        onClick = { overflowOpen = false; menu.onAbout() },
+                    )
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun PermissionScreen(onRequest: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .systemBarsPadding()
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            Icons.Filled.MusicNote,
+            contentDescription = null,
+            modifier = Modifier.size(72.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Para mostrar su música, la aplicación necesita permiso para leer los archivos de audio del teléfono.",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onRequest) { Text("Conceder permiso") }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Si lo rechazó antes, actívelo en Ajustes › Aplicaciones › Reproductor › Permisos › Música y audio.",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun LibraryScreen(
+    songs: List<Song>,
+    totalSongs: Int,
+    folder: String?,
+    loading: Boolean,
+    state: PlayerState,
+    menu: MenuActions,
+    miniPlayer: @Composable () -> Unit,
+    onClearFolder: () -> Unit,
+    onSongClick: (Song, List<Song>) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(songs, query) {
+        if (query.isBlank()) songs else songs.filter {
+            it.title.contains(query, ignoreCase = true) ||
+                it.artist.contains(query, ignoreCase = true) ||
+                it.album.contains(query, ignoreCase = true)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                MainTopBar(
+                    title = folder?.substringAfterLast('/') ?: "Mi música",
+                    subtitle = "${songs.size} canciones",
+                    menu = menu,
+                )
+                if (folder != null) {
+                    InputChip(
+                        selected = true,
+                        onClick = onClearFolder,
+                        label = { Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                        trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Quitar filtro") },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    placeholder = { Text("Buscar canción, artista o álbum") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Borrar búsqueda")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
+                )
+            }
+        },
+        bottomBar = miniPlayer,
+    ) { padding ->
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            when {
+                loading && totalSongs == 0 ->
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+
+                totalSongs == 0 -> Column(
+                    Modifier
+                        .align(Alignment.Center)
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "No se encontró música en el teléfono.\nCopie archivos MP3 a la carpeta Música o Descargas.",
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = menu.onRefresh) { Text("Volver a buscar") }
+                }
+
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    items(filtered, key = { it.id }) { song ->
+                        SongRow(
+                            song = song,
+                            isCurrent = song.id == state.currentSongId,
+                            onClick = { onSongClick(song, filtered) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoldersScreen(
+    songs: List<Song>,
+    menu: MenuActions,
+    miniPlayer: @Composable () -> Unit,
+    onFolderClick: (String) -> Unit,
+) {
+    val folders = remember(songs) {
+        songs.groupingBy { it.folder }.eachCount().toList().sortedBy { it.first.lowercase() }
+    }
+    Scaffold(
+        topBar = { MainTopBar("Carpetas", "${folders.size} carpetas", menu) },
+        bottomBar = miniPlayer,
+    ) { padding ->
+        LazyColumn(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            items(folders, key = { it.first }) { (path, count) ->
+                ListItem(
+                    modifier = Modifier.clickable { onFolderClick(path) },
+                    leadingContent = {
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.tertiaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                        }
+                    },
+                    headlineContent = {
+                        Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    supportingContent = {
+                        Text(path, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    trailingContent = { Text(if (count == 1) "1 canción" else "$count canciones") },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title, fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+        ) { content() }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    settings: AppSettings,
+    onChange: (AppSettings) -> Unit,
+    onBack: () -> Unit,
+) {
+    SubScreen("Ajustes", onBack) {
+        Text(
+            "Ordenar canciones por",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        )
+        SortOrder.entries.forEach { order ->
+            ListItem(
+                modifier = Modifier.clickable { onChange(settings.copy(sortOrder = order)) },
+                headlineContent = { Text(order.label) },
+                leadingContent = {
+                    RadioButton(
+                        selected = settings.sortOrder == order,
+                        onClick = { onChange(settings.copy(sortOrder = order)) },
+                    )
+                },
+            )
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text(
+            "Biblioteca",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp),
+        )
+        ListItem(
+            modifier = Modifier.clickable {
+                onChange(settings.copy(hideShortAudio = !settings.hideShortAudio))
+            },
+            headlineContent = { Text("Ocultar audios cortos") },
+            supportingContent = { Text("No muestra archivos de menos de 30 segundos, como tonos o notas de voz.") },
+            trailingContent = {
+                Switch(
+                    checked = settings.hideShortAudio,
+                    onCheckedChange = { onChange(settings.copy(hideShortAudio = it)) },
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun AboutScreen(onBack: () -> Unit) {
+    SubScreen("Acerca de", onBack) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                Icons.Filled.MusicNote,
+                contentDescription = null,
+                modifier = Modifier.size(72.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("Reproductor", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Versión ${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Reproductor de música local para Android, hecho en Kotlin con Jetpack Compose y Media3.",
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SongRow(song: Song, isCurrent: Boolean, onClick: () -> Unit) {
+    val accent = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
+    ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
+        leadingContent = { Artwork(song.artworkUri, 48.dp) },
+        headlineContent = {
+            Text(
+                song.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = accent,
+                fontWeight = if (isCurrent) FontWeight.Bold else null,
+            )
+        },
+        supportingContent = {
+            Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        trailingContent = {
+            Text(formatTime(song.durationMs), style = MaterialTheme.typography.bodySmall)
+        },
+        colors = ListItemDefaults.colors(),
+    )
+}
+
+@Composable
+private fun MiniPlayer(
+    state: PlayerState,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    Surface(tonalElevation = 6.dp, modifier = Modifier.clickable(onClick = onOpen)) {
+        Column(Modifier.navigationBarsPadding()) {
+            LinearProgressIndicator(
+                progress = {
+                    if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Artwork(state.artworkUri, 44.dp)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp)
+                ) {
+                    Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        state.artist,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                IconButton(onClick = onPlayPause) {
+                    Icon(
+                        if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Pausar" else "Reproducir",
+                    )
+                }
+                IconButton(onClick = onNext) {
+                    Icon(Icons.Filled.SkipNext, contentDescription = "Siguiente")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingScreen(
+    state: PlayerState,
+    onClose: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
+) {
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(Modifier.fillMaxWidth()) {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Cerrar")
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Artwork(
+                state.artworkUri,
+                size = null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+                corner = 24.dp,
+            )
+            Spacer(Modifier.height(32.dp))
+            Text(
+                state.title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                state.artist,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(24.dp))
+
+            var dragPosition by remember { mutableStateOf<Float?>(null) }
+            val duration = state.durationMs.coerceAtLeast(1L).toFloat()
+            Slider(
+                value = (dragPosition ?: state.positionMs.toFloat()).coerceIn(0f, duration),
+                onValueChange = { dragPosition = it },
+                onValueChangeFinished = {
+                    dragPosition?.let { onSeek(it.toLong()) }
+                    dragPosition = null
+                },
+                valueRange = 0f..duration,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatTime(dragPosition?.toLong() ?: state.positionMs), style = MaterialTheme.typography.bodySmall)
+                Text(formatTime(state.durationMs), style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(16.dp))
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val active = MaterialTheme.colorScheme.primary
+                val inactive = MaterialTheme.colorScheme.onSurfaceVariant
+                IconButton(onClick = onShuffle) {
+                    Icon(
+                        Icons.Filled.Shuffle,
+                        contentDescription = "Aleatorio",
+                        tint = if (state.shuffle) active else inactive,
+                    )
+                }
+                IconButton(onClick = onPrevious, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Filled.SkipPrevious, contentDescription = "Anterior", modifier = Modifier.size(36.dp))
+                }
+                FilledIconButton(
+                    onClick = onPlayPause,
+                    modifier = Modifier.size(72.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(),
+                ) {
+                    Icon(
+                        if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Pausar" else "Reproducir",
+                        modifier = Modifier.size(40.dp),
+                    )
+                }
+                IconButton(onClick = onNext, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Filled.SkipNext, contentDescription = "Siguiente", modifier = Modifier.size(36.dp))
+                }
+                IconButton(onClick = onRepeat) {
+                    Icon(
+                        if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        contentDescription = "Repetir",
+                        tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) active else inactive,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun Artwork(
+    uri: Uri?,
+    size: Dp?,
+    modifier: Modifier = Modifier,
+    corner: Dp = 8.dp,
+) {
+    val sized = if (size != null) modifier.size(size) else modifier
+    Box(
+        sized
+            .clip(RoundedCornerShape(corner))
+            .background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Filled.MusicNote,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.fillMaxSize(0.5f),
+        )
+        if (uri != null) {
+            AsyncImage(
+                model = uri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val totalSeconds = ms / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return "%d:%02d".format(minutes, seconds)
+}

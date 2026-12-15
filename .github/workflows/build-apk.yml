@@ -1,0 +1,48 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [main, master, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compilar APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease -PbuildNumber=${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk Reproductor.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reproductor-apk
+          path: Reproductor.apk
+
+      - name: Publicar en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Reproductor (compilación ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          # Solo lo compilado desde la rama principal se publica como versión
+          # estable; la app instalada se actualiza únicamente con esas versiones.
+          prerelease: ${{ github.ref_name != 'main' && github.ref_name != 'master' }}
+          make_latest: ${{ github.ref_name == 'main' || github.ref_name == 'master' }}
+          files: Reproductor.apk
+          body: |
+            APK del reproductor de música local para Android (rama ${{ github.ref_name }}).
+            Descárguelo desde el teléfono y ábralo para instalarlo.
