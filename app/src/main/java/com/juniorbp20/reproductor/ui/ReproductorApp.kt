@@ -15,15 +15,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import com.juniorbp20.reproductor.Updater
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -128,7 +120,7 @@ import com.juniorbp20.reproductor.PlayerState
 import com.juniorbp20.reproductor.PlayerViewModel
 import com.juniorbp20.reproductor.Song
 
-private enum class Screen { SONGS, FOLDERS, DOWNLOADS, YOUTUBE, SETTINGS, ABOUT }
+private enum class Screen { SONGS, FOLDERS, YOUTUBE, SETTINGS, ABOUT }
 
 @Composable
 fun ReproductorApp(
@@ -301,20 +293,6 @@ fun ReproductorApp(
         return
     }
 
-    // Cuando termina una descarga, se vuelve a leer la biblioteca.
-    DisposableEffect(Unit) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) = vm.loadSongs()
-        }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        onDispose { context.unregisterReceiver(receiver) }
-    }
-
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
     BackHandler(enabled = !drawerState.isOpen && (screen != Screen.SONGS || folder != null)) {
         if (screen == Screen.SONGS) folder = null else screen = Screen.SONGS
@@ -383,8 +361,6 @@ fun ReproductorApp(
                 },
             )
 
-            Screen.DOWNLOADS -> DownloadsScreen(onMenu = openDrawer, miniPlayer = miniPlayer)
-
             Screen.YOUTUBE -> YouTubeScreen(onClose = { screen = Screen.SONGS })
 
             Screen.SETTINGS -> SettingsScreen(
@@ -434,13 +410,6 @@ private fun AppDrawer(
             icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
             selected = current == Screen.FOLDERS,
             onClick = { onSelect(Screen.FOLDERS) },
-            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-        )
-        NavigationDrawerItem(
-            label = { Text("Descargas") },
-            icon = { Icon(Icons.Filled.Download, contentDescription = null) },
-            selected = current == Screen.DOWNLOADS,
-            onClick = { onSelect(Screen.DOWNLOADS) },
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         NavigationDrawerItem(
