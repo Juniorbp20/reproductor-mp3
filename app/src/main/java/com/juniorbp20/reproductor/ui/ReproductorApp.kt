@@ -1,6 +1,20 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.juniorbp20.reproductor.ui
 
 import android.Manifest
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.filled.SmartDisplay
 import android.app.Activity
 import androidx.activity.result.IntentSenderRequest
@@ -188,6 +202,7 @@ fun ReproductorApp(
     val state by vm.player.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
+    val folderFilter by vm.folderFilter.collectAsStateWithLifecycle()
     var fileDialog by remember { mutableStateOf<FileDialog?>(null) }
 
     // Diálogo del sistema que confirma borrar o modificar archivos.
@@ -212,10 +227,10 @@ fun ReproductorApp(
             onConfirm = { runFileOp(FileOp.RenameSong(d.song, it)) },
             onDismiss = { fileDialog = null },
         )
-        is FileDialog.MoveSong -> MoveDialog(
+        is FileDialog.MoveSongs -> MoveDialog(
             folders = folders.map { it.first },
-            currentFolder = d.song.folder,
-            onPick = { runFileOp(FileOp.MoveSongs(listOf(d.song), it)) },
+            currentFolder = d.songs.map { it.folder }.distinct().singleOrNull() ?: "",
+            onPick = { runFileOp(FileOp.MoveSongs(d.songs, it)) },
             onDismiss = { fileDialog = null },
         )
         FileDialog.NewFolder -> TextInputDialog(
@@ -250,13 +265,14 @@ fun ReproductorApp(
             },
             onDismiss = { fileDialog = null },
         )
-        is FileDialog.DeleteFolder -> ConfirmDeleteFolderDialog(
-            folder = d.folder,
+        is FileDialog.DeleteFolders -> ConfirmDeleteFolderDialog(
+            folders = d.folders,
             count = d.count,
             onConfirm = {
-                val inFolder = songs.filter { it.folder == d.folder }
+                val inFolder = songs.filter { it.folder in d.folders }
+                d.folders.forEach { vm.removeEmptyFolder(it) }
+                vm.setFolderFilter(folderFilter - d.folders.toSet())
                 if (inFolder.isEmpty()) {
-                    vm.removeEmptyFolder(d.folder)
                     fileDialog = null
                 } else {
                     runFileOp(FileOp.DeleteSongs(inFolder))
@@ -268,13 +284,12 @@ fun ReproductorApp(
     val onSongAction: (Song, SongAction) -> Unit = { song, action ->
         when (action) {
             SongAction.RENAME -> fileDialog = FileDialog.RenameSong(song)
-            SongAction.MOVE -> fileDialog = FileDialog.MoveSong(song)
+            SongAction.MOVE -> fileDialog = FileDialog.MoveSongs(listOf(song))
             SongAction.DELETE -> runFileOp(FileOp.DeleteSongs(listOf(song)))
         }
     }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var screen by rememberSaveable { mutableStateOf(Screen.SONGS) }
-    var folder by rememberSaveable { mutableStateOf<String?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -286,6 +301,9 @@ fun ReproductorApp(
             onPlayPause = vm::togglePlayPause,
             onNext = { vm.next() },
             onPrevious = { vm.previous() },
+            onSwipeNext = { vm.next() },
+            onSwipePrevious = { vm.previousTrack() },
+            onSpeed = vm::setSpeed,
             onSeek = { vm.seekTo(it) },
             onShuffle = vm::toggleShuffle,
             onRepeat = vm::cycleRepeat,
@@ -294,8 +312,9 @@ fun ReproductorApp(
     }
 
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
-    BackHandler(enabled = !drawerState.isOpen && (screen != Screen.SONGS || folder != null)) {
-        if (screen == Screen.SONGS) folder = null else screen = Screen.SONGS
+    // El filtro de carpetas solo cambia cuando el usuario lo quita; Atrás no lo borra.
+    BackHandler(enabled = !drawerState.isOpen && screen != Screen.SONGS) {
+        screen = Screen.SONGS
     }
 
     val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
@@ -327,7 +346,6 @@ fun ReproductorApp(
                 songCount = songs.size,
                 folderCount = folders.size,
                 onSelect = { target ->
-                    if (target == Screen.SONGS) folder = null
                     screen = target
                     scope.launch { drawerState.close() }
                 },
@@ -336,27 +354,33 @@ fun ReproductorApp(
     ) {
         when (screen) {
             Screen.SONGS -> LibraryScreen(
-                songs = folder?.let { f -> songs.filter { it.folder == f } } ?: songs,
+                songs = if (folderFilter.isEmpty()) songs else songs.filter { it.folder in folderFilter },
                 totalSongs = songs.size,
-                folder = folder,
+                folderFilter = folderFilter,
                 loading = loading,
                 state = state,
                 menu = menuActions,
                 miniPlayer = miniPlayer,
-                onClearFolder = { folder = null },
+                onClearFolder = { vm.setFolderFilter(emptySet()) },
                 onSongClick = { song, queue -> vm.play(song, queue) },
                 onSongAction = onSongAction,
+                onMoveSongs = { fileDialog = FileDialog.MoveSongs(it) },
+                onDeleteSongs = { runFileOp(FileOp.DeleteSongs(it)) },
             )
 
             Screen.FOLDERS -> FoldersScreen(
                 folders = folders,
                 onNewFolder = { fileDialog = FileDialog.NewFolder },
                 onRenameFolder = { fileDialog = FileDialog.RenameFolder(it) },
-                onDeleteFolder = { f, n -> fileDialog = FileDialog.DeleteFolder(f, n) },
+                onDeleteFolders = { list ->
+                    val count = folders.filter { it.first in list }.sumOf { it.second }
+                    fileDialog = FileDialog.DeleteFolders(list, count)
+                },
                 menu = menuActions,
                 miniPlayer = miniPlayer,
-                onFolderClick = {
-                    folder = it
+                activeFilter = folderFilter,
+                onShowFolders = {
+                    vm.setFolderFilter(it)
                     screen = Screen.SONGS
                 },
             )
@@ -528,7 +552,7 @@ private fun PermissionScreen(onRequest: () -> Unit) {
 private fun LibraryScreen(
     songs: List<Song>,
     totalSongs: Int,
-    folder: String?,
+    folderFilter: Set<String>,
     loading: Boolean,
     state: PlayerState,
     menu: MenuActions,
@@ -536,6 +560,8 @@ private fun LibraryScreen(
     onClearFolder: () -> Unit,
     onSongClick: (Song, List<Song>) -> Unit,
     onSongAction: (Song, SongAction) -> Unit,
+    onMoveSongs: (List<Song>) -> Unit,
+    onDeleteSongs: (List<Song>) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(songs, query) {
@@ -545,20 +571,62 @@ private fun LibraryScreen(
                 it.album.contains(query, ignoreCase = true)
         }
     }
+    // Selección múltiple: se activa manteniendo pulsada una canción.
+    var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+    val selecting = selectedIds.isNotEmpty()
+    val selectedSongs = filtered.filter { it.id in selectedIds }
+    BackHandler(enabled = selecting) { selectedIds = emptySet() }
 
     Scaffold(
         topBar = {
             Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-                MainTopBar(
-                    title = folder?.substringAfterLast('/') ?: "Mi música",
-                    subtitle = "${songs.size} canciones",
-                    menu = menu,
-                )
-                if (folder != null) {
+                if (selecting) {
+                    SelectionTopBar(
+                        count = selectedIds.size,
+                        onClose = { selectedIds = emptySet() },
+                        onSelectAll = { selectedIds = filtered.map { it.id }.toSet() },
+                    ) {
+                        IconButton(onClick = {
+                            selectedSongs.firstOrNull()?.let { onSongClick(it, selectedSongs) }
+                            selectedIds = emptySet()
+                        }) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Reproducir selección")
+                        }
+                        IconButton(onClick = {
+                            onMoveSongs(selectedSongs)
+                            selectedIds = emptySet()
+                        }) {
+                            Icon(Icons.Filled.DriveFileMove, contentDescription = "Mover selección")
+                        }
+                        IconButton(onClick = {
+                            onDeleteSongs(selectedSongs)
+                            selectedIds = emptySet()
+                        }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Eliminar selección")
+                        }
+                    }
+                } else {
+                    MainTopBar(
+                        title = when (folderFilter.size) {
+                            0 -> "Mi música"
+                            1 -> folderFilter.first().substringAfterLast('/')
+                            else -> "${folderFilter.size} carpetas"
+                        },
+                        subtitle = "${songs.size} canciones",
+                        menu = menu,
+                    )
+                }
+                if (folderFilter.isNotEmpty()) {
                     InputChip(
                         selected = true,
                         onClick = onClearFolder,
-                        label = { Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = {
+                            Text(
+                                folderFilter.joinToString(", ") { it.substringAfterLast('/') },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
                         trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Quitar filtro") },
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -611,10 +679,20 @@ private fun LibraryScreen(
 
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(filtered, key = { it.id }) { song ->
+                        val isSelected = song.id in selectedIds
                         SongRow(
                             song = song,
                             isCurrent = song.id == state.currentSongId,
-                            onClick = { onSongClick(song, filtered) },
+                            selecting = selecting,
+                            selected = isSelected,
+                            onClick = {
+                                if (selecting) {
+                                    selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
+                                } else {
+                                    onSongClick(song, filtered)
+                                }
+                            },
+                            onLongClick = { selectedIds = selectedIds + song.id },
                             onAction = { onSongAction(song, it) },
                         )
                     }
@@ -624,25 +702,83 @@ private fun LibraryScreen(
     }
 }
 
+/** Barra superior que se muestra mientras hay elementos seleccionados. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionTopBar(
+    count: Int,
+    onClose: () -> Unit,
+    onSelectAll: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    TopAppBar(
+        navigationIcon = {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Filled.Close, contentDescription = "Cancelar selección")
+            }
+        },
+        title = { Text("$count seleccionadas") },
+        actions = {
+            IconButton(onClick = onSelectAll) {
+                Icon(Icons.Filled.SelectAll, contentDescription = "Seleccionar todo")
+            }
+            actions()
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        ),
+    )
+}
+
 @Composable
 private fun FoldersScreen(
     folders: List<Pair<String, Int>>,
     menu: MenuActions,
     miniPlayer: @Composable () -> Unit,
-    onFolderClick: (String) -> Unit,
+    activeFilter: Set<String>,
+    onShowFolders: (Set<String>) -> Unit,
     onNewFolder: () -> Unit,
     onRenameFolder: (String) -> Unit,
-    onDeleteFolder: (String, Int) -> Unit,
+    onDeleteFolders: (List<String>) -> Unit,
 ) {
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    val selecting = selected.isNotEmpty()
+    BackHandler(enabled = selecting) { selected = emptySet() }
+
     Scaffold(
-        topBar = { MainTopBar("Carpetas", "${folders.size} carpetas", menu) },
+        topBar = {
+            if (selecting) {
+                SelectionTopBar(
+                    count = selected.size,
+                    onClose = { selected = emptySet() },
+                    onSelectAll = { selected = folders.map { it.first }.toSet() },
+                ) {
+                    IconButton(onClick = {
+                        onShowFolders(selected)
+                        selected = emptySet()
+                    }) {
+                        Icon(Icons.Filled.FilterList, contentDescription = "Mostrar sus canciones")
+                    }
+                    IconButton(onClick = {
+                        onDeleteFolders(selected.toList())
+                        selected = emptySet()
+                    }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar carpetas")
+                    }
+                }
+            } else {
+                MainTopBar("Carpetas", "${folders.size} carpetas", menu)
+            }
+        },
         bottomBar = miniPlayer,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onNewFolder,
-                icon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
-                text = { Text("Nueva carpeta") },
-            )
+            if (!selecting) {
+                ExtendedFloatingActionButton(
+                    onClick = onNewFolder,
+                    icon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
+                    text = { Text("Nueva carpeta") },
+                )
+            }
         },
     ) { padding ->
         LazyColumn(
@@ -652,25 +788,53 @@ private fun FoldersScreen(
         ) {
             items(folders, key = { it.first }) { (path, count) ->
                 var menuOpen by remember { mutableStateOf(false) }
+                val isSelected = path in selected
+                val isActive = path in activeFilter
                 ListItem(
-                    modifier = Modifier.clickable { onFolderClick(path) },
+                    modifier = Modifier.combinedClickable(
+                        onClick = {
+                            if (selecting) {
+                                selected = if (isSelected) selected - path else selected + path
+                            } else {
+                                onShowFolders(setOf(path))
+                            }
+                        },
+                        onLongClick = { selected = selected + path },
+                    ),
+                    colors = ListItemDefaults.colors(
+                        containerColor = if (isSelected) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                    ),
                     leadingContent = {
                         Box(
                             Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.tertiaryContainer
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                Icons.Filled.Folder,
+                                if (isSelected) Icons.Filled.Check else Icons.Filled.Folder,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                         }
                     },
                     headlineContent = {
-                        Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            path.substringAfterLast('/'),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (isActive) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                            fontWeight = if (isActive) FontWeight.Bold else null,
+                        )
                     },
                     supportingContent = {
                         Text(
@@ -680,22 +844,24 @@ private fun FoldersScreen(
                         )
                     },
                     trailingContent = {
-                        Box {
-                            IconButton(onClick = { menuOpen = true }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "Opciones de carpeta")
-                            }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Renombrar") },
-                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                                    enabled = '/' in path || count == 0,
-                                    onClick = { menuOpen = false; onRenameFolder(path) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Eliminar") },
-                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                                    onClick = { menuOpen = false; onDeleteFolder(path, count) },
-                                )
+                        if (!selecting) {
+                            Box {
+                                IconButton(onClick = { menuOpen = true }) {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = "Opciones de carpeta")
+                                }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Renombrar") },
+                                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                        enabled = '/' in path || count == 0,
+                                        onClick = { menuOpen = false; onRenameFolder(path) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Eliminar") },
+                                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                        onClick = { menuOpen = false; onDeleteFolders(listOf(path)) },
+                                    )
+                                }
                             }
                         }
                     },
@@ -808,14 +974,38 @@ private fun AboutScreen(onBack: () -> Unit) {
 private fun SongRow(
     song: Song,
     isCurrent: Boolean,
+    selecting: Boolean,
+    selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onAction: (SongAction) -> Unit,
 ) {
     val accent = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
     var menuOpen by remember { mutableStateOf(false) }
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        leadingContent = { Artwork(song.artworkUri, 48.dp) },
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        colors = ListItemDefaults.colors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+        ),
+        leadingContent = {
+            if (selected) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                }
+            } else {
+                Artwork(song.artworkUri, 48.dp)
+            }
+        },
         headlineContent = {
             Text(
                 song.title,
@@ -833,26 +1023,28 @@ private fun SongRow(
             )
         },
         trailingContent = {
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "Opciones de la canción")
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Cambiar nombre") },
-                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                        onClick = { menuOpen = false; onAction(SongAction.RENAME) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Mover a carpeta") },
-                        leadingIcon = { Icon(Icons.Filled.DriveFileMove, contentDescription = null) },
-                        onClick = { menuOpen = false; onAction(SongAction.MOVE) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Eliminar") },
-                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                        onClick = { menuOpen = false; onAction(SongAction.DELETE) },
-                    )
+            if (!selecting) {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Opciones de la canción")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Cambiar nombre") },
+                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                            onClick = { menuOpen = false; onAction(SongAction.RENAME) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Mover a carpeta") },
+                            leadingIcon = { Icon(Icons.Filled.DriveFileMove, contentDescription = null) },
+                            onClick = { menuOpen = false; onAction(SongAction.MOVE) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Eliminar") },
+                            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                            onClick = { menuOpen = false; onAction(SongAction.DELETE) },
+                        )
+                    }
                 }
             }
         },
@@ -913,10 +1105,18 @@ private fun NowPlayingScreen(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    onSwipeNext: () -> Unit,
+    onSwipePrevious: () -> Unit,
+    onSpeed: (Float) -> Unit,
     onSeek: (Long) -> Unit,
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val swipeOffset = remember { Animatable(0f) }
+    val swipeThreshold = with(LocalDensity.current) { 96.dp.toPx() }
+    var speedMenuOpen by remember { mutableStateOf(false) }
+
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -925,37 +1125,101 @@ private fun NowPlayingScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IconButton(onClick = onClose) {
                     Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Cerrar")
                 }
+                // Velocidad de reproducción
+                Box {
+                    TextButton(onClick = { speedMenuOpen = true }) {
+                        Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(formatSpeed(state.speed))
+                    }
+                    DropdownMenu(expanded = speedMenuOpen, onDismissRequest = { speedMenuOpen = false }) {
+                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
+                            DropdownMenuItem(
+                                text = { Text(if (speed == 1f) "Normal (1x)" else formatSpeed(speed)) },
+                                trailingIcon = {
+                                    if (speed == state.speed) Icon(Icons.Filled.Check, contentDescription = null)
+                                },
+                                onClick = {
+                                    speedMenuOpen = false
+                                    onSpeed(speed)
+                                },
+                            )
+                        }
+                    }
+                }
             }
             Spacer(Modifier.weight(1f))
-            Artwork(
-                state.artworkUri,
-                size = null,
-                modifier = Modifier
+            // Deslizar la carátula a la izquierda o la derecha cambia de canción.
+            Column(
+                Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1f),
-                corner = 24.dp,
-            )
-            Spacer(Modifier.height(32.dp))
-            Text(
-                state.title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                state.artist,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                    .graphicsLayer {
+                        translationX = swipeOffset.value
+                        alpha = 1f - (kotlin.math.abs(swipeOffset.value) / (size.width.coerceAtLeast(1f))) * 0.6f
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                val offset = swipeOffset.value
+                                scope.launch {
+                                    when {
+                                        offset < -swipeThreshold -> {
+                                            swipeOffset.animateTo(-size.width.toFloat())
+                                            onSwipeNext()
+                                            swipeOffset.snapTo(size.width.toFloat())
+                                        }
+                                        offset > swipeThreshold -> {
+                                            swipeOffset.animateTo(size.width.toFloat())
+                                            onSwipePrevious()
+                                            swipeOffset.snapTo(-size.width.toFloat())
+                                        }
+                                    }
+                                    swipeOffset.animateTo(0f)
+                                }
+                            },
+                            onDragCancel = { scope.launch { swipeOffset.animateTo(0f) } },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                scope.launch { swipeOffset.snapTo(swipeOffset.value + dragAmount) }
+                            },
+                        )
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Artwork(
+                    state.artworkUri,
+                    size = null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f),
+                    corner = 24.dp,
+                )
+                Spacer(Modifier.height(32.dp))
+                Text(
+                    state.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    state.artist,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(24.dp))
 
             var dragPosition by remember { mutableStateOf<Float?>(null) }
@@ -1049,6 +1313,9 @@ private fun Artwork(
         }
     }
 }
+
+private fun formatSpeed(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
 
 private fun formatTime(ms: Long): String {
     val totalSeconds = ms / 1000

@@ -40,6 +40,7 @@ data class PlayerState(
     val durationMs: Long = 0L,
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val speed: Float = 1f,
 )
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -154,6 +155,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _folderFilter = MutableStateFlow(settingsRepo.loadFolderFilter())
+    /** Carpetas elegidas como filtro; se guarda y se conserva al cerrar la app. */
+    val folderFilter: StateFlow<Set<String>> = _folderFilter.asStateFlow()
+
+    fun setFolderFilter(folders: Set<String>) {
+        _folderFilter.value = folders
+        settingsRepo.saveFolderFilter(folders)
+    }
+
     fun updateSettings(settings: AppSettings) {
         _settings.value = settings
         settingsRepo.save(settings)
@@ -179,6 +189,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
             val c = MediaController.Builder(app, token).buildAsync().await()
             c.addListener(listener)
+            c.setPlaybackSpeed(settingsRepo.loadSpeed())
             controller = c
             refreshState()
             startProgressUpdates()
@@ -213,6 +224,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun next() = controller?.seekToNextMediaItem()
+
+    /** Canción anterior sin reiniciar la actual (para el gesto de deslizar). */
+    fun previousTrack() = controller?.seekToPreviousMediaItem()
+
+    fun setSpeed(speed: Float) {
+        controller?.setPlaybackSpeed(speed)
+        settingsRepo.saveSpeed(speed)
+    }
     fun previous() = controller?.seekToPrevious()
     fun seekTo(positionMs: Long) = controller?.seekTo(positionMs)
 
@@ -261,6 +280,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             durationMs = c.duration.coerceAtLeast(0L),
             shuffle = c.shuffleModeEnabled,
             repeatMode = c.repeatMode,
+            speed = c.playbackParameters.speed,
         )
     }
 
