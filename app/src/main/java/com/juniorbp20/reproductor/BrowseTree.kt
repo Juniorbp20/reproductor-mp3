@@ -27,11 +27,14 @@ class BrowseTree(private val context: Context) {
 
     fun rootItem(): MediaItem = folder(ROOT, "Reproductor", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
 
-    fun item(id: String): MediaItem? = when {
-        id == ROOT -> rootItem()
-        '|' in id -> songItem(id.substringAfterLast('|').toLongOrNull() ?: return null, id)
-        id.toLongOrNull() != null -> songItem(id.toLong(), id)
-        else -> children(ROOT).firstOrNull { it.mediaId == id } ?: folder(id, titleOf(id), MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+    fun item(id: String): MediaItem? {
+        return when {
+            id == ROOT -> rootItem()
+            '|' in id -> songItem(id.substringAfterLast('|').toLongOrNull() ?: return null, id)
+            id.toLongOrNull() != null -> songItem(id.toLong(), id)
+            else -> children(ROOT).firstOrNull { it.mediaId == id }
+                ?: folder(id, titleOf(id), MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+        }
     }
 
     fun children(parentId: String): List<MediaItem> {
