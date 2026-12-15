@@ -38,7 +38,22 @@ class SettingsRepository(context: Context) {
         prefs.edit().putStringSet(KEY_EMPTY_FOLDERS, folders).apply()
     }
 
+    /** Carpetas elegidas como filtro de la lista de canciones (vacío = todas). */
+    fun loadFolderFilter(): Set<String> = prefs.getStringSet(KEY_FOLDER_FILTER, emptySet()).orEmpty().toSet()
+
+    fun saveFolderFilter(folders: Set<String>) {
+        prefs.edit().putStringSet(KEY_FOLDER_FILTER, folders).apply()
+    }
+
+    fun loadSpeed(): Float = prefs.getFloat(KEY_SPEED, 1f)
+
+    fun saveSpeed(speed: Float) {
+        prefs.edit().putFloat(KEY_SPEED, speed).apply()
+    }
+
     private companion object {
+        const val KEY_FOLDER_FILTER = "filtro_carpetas"
+        const val KEY_SPEED = "velocidad"
         const val KEY_EMPTY_FOLDERS = "carpetas_vacias"
         const val KEY_SORT = "orden"
         const val KEY_HIDE_SHORT = "ocultar_cortos"

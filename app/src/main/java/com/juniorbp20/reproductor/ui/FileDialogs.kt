@@ -31,10 +31,10 @@ enum class SongAction { RENAME, MOVE, DELETE }
 /** Diálogo abierto en ese momento para gestionar archivos o carpetas. */
 sealed interface FileDialog {
     data class RenameSong(val song: Song) : FileDialog
-    data class MoveSong(val song: Song) : FileDialog
+    data class MoveSongs(val songs: List<Song>) : FileDialog
     data object NewFolder : FileDialog
     data class RenameFolder(val folder: String) : FileDialog
-    data class DeleteFolder(val folder: String, val count: Int) : FileDialog
+    data class DeleteFolders(val folders: List<String>, val count: Int) : FileDialog
 }
 
 @Composable
@@ -121,20 +121,22 @@ fun MoveDialog(
 
 @Composable
 fun ConfirmDeleteFolderDialog(
-    folder: String,
+    folders: List<String>,
     count: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("¿Eliminar la carpeta?") },
+        title = {
+            Text(if (folders.size == 1) "¿Eliminar la carpeta?" else "¿Eliminar ${folders.size} carpetas?")
+        },
         text = {
             Column {
-                Text(folder, style = MaterialTheme.typography.bodySmall)
+                Text(folders.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
                 Text(
-                    if (count == 0) "La carpeta está vacía."
-                    else "Se eliminarán del teléfono las $count canciones que contiene. No se puede deshacer."
+                    if (count == 0) "No contienen canciones."
+                    else "Se eliminarán del teléfono $count canciones. No se puede deshacer."
                 )
             }
         },
