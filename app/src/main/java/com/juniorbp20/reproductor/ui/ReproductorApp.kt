@@ -3,6 +3,11 @@
 package com.juniorbp20.reproductor.ui
 
 import android.Manifest
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.runtime.mutableLongStateOf
+import com.juniorbp20.reproductor.PlaybackService
+import com.juniorbp20.reproductor.SleepTimer
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -203,6 +208,7 @@ fun ReproductorApp(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val folderFilter by vm.folderFilter.collectAsStateWithLifecycle()
+    val sleepTimer by vm.sleepTimer.collectAsStateWithLifecycle()
     var fileDialog by remember { mutableStateOf<FileDialog?>(null) }
 
     // Diálogo del sistema que confirma borrar o modificar archivos.
@@ -304,6 +310,8 @@ fun ReproductorApp(
             onSwipeNext = { vm.next() },
             onSwipePrevious = { vm.previousTrack() },
             onSpeed = vm::setSpeed,
+            sleepTimer = sleepTimer,
+            onSleepTimer = vm::setSleepTimer,
             onSeek = { vm.seekTo(it) },
             onShuffle = vm::toggleShuffle,
             onRepeat = vm::cycleRepeat,
@@ -1108,6 +1116,8 @@ private fun NowPlayingScreen(
     onSwipeNext: () -> Unit,
     onSwipePrevious: () -> Unit,
     onSpeed: (Float) -> Unit,
+    sleepTimer: SleepTimer?,
+    onSleepTimer: (Int) -> Unit,
     onSeek: (Long) -> Unit,
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
@@ -1116,6 +1126,15 @@ private fun NowPlayingScreen(
     val swipeOffset = remember { Animatable(0f) }
     val swipeThreshold = with(LocalDensity.current) { 96.dp.toPx() }
     var speedMenuOpen by remember { mutableStateOf(false) }
+    var sleepMenuOpen by remember { mutableStateOf(false) }
+    // Reloj para la cuenta atrás del temporizador.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(sleepTimer) {
+        while (sleepTimer?.endAtMs != null) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
 
     Surface(Modifier.fillMaxSize()) {
         Column(
@@ -1132,6 +1151,62 @@ private fun NowPlayingScreen(
             ) {
                 IconButton(onClick = onClose) {
                     Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Cerrar")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Temporizador de apagado
+                Box {
+                    TextButton(onClick = { sleepMenuOpen = true }) {
+                        Icon(
+                            Icons.Filled.Bedtime,
+                            contentDescription = "Temporizador de apagado",
+                            modifier = Modifier.size(18.dp),
+                            tint = if (sleepTimer != null) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val label = when {
+                            sleepTimer == null -> null
+                            sleepTimer.endAtMs == null -> "Fin canción"
+                            else -> formatTime((sleepTimer.endAtMs - now).coerceAtLeast(0L) + 999)
+                        }
+                        if (label != null) {
+                            Spacer(Modifier.size(6.dp))
+                            Text(label)
+                        }
+                    }
+                    DropdownMenu(expanded = sleepMenuOpen, onDismissRequest = { sleepMenuOpen = false }) {
+                        Text(
+                            "Detener la música en…",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        listOf(5, 10, 15, 30, 45, 60, 90).forEach { minutes ->
+                            DropdownMenuItem(
+                                text = { Text("$minutes minutos") },
+                                onClick = {
+                                    sleepMenuOpen = false
+                                    onSleepTimer(minutes)
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Al terminar la canción") },
+                            onClick = {
+                                sleepMenuOpen = false
+                                onSleepTimer(PlaybackService.END_OF_TRACK)
+                            },
+                        )
+                        if (sleepTimer != null) {
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Desactivar temporizador") },
+                                leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
+                                onClick = {
+                                    sleepMenuOpen = false
+                                    onSleepTimer(0)
+                                },
+                            )
+                        }
+                    }
                 }
                 // Velocidad de reproducción
                 Box {
@@ -1154,6 +1229,7 @@ private fun NowPlayingScreen(
                             )
                         }
                     }
+                }
                 }
             }
             Spacer(Modifier.weight(1f))
