@@ -17,6 +17,8 @@ data class Song(
     /** Carpeta donde está el archivo, p. ej. "Music/Rock". */
     val folder: String,
     val dateAddedSec: Long,
+    /** Nombre del archivo, p. ej. "cancion.mp3". */
+    val fileName: String,
 )
 
 object SongRepository {
@@ -39,6 +41,7 @@ object SongRepository {
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DISPLAY_NAME,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Audio.Media.RELATIVE_PATH
             } else {
@@ -58,6 +61,7 @@ object SongRepository {
                 val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
                 val pathCol = cursor.getColumnIndexOrThrow(projection.last())
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
@@ -78,6 +82,7 @@ object SongRepository {
                         ),
                         folder = folderOf(cursor.getString(pathCol)),
                         dateAddedSec = cursor.getLong(dateCol),
+                        fileName = cursor.getString(nameCol) ?: "",
                     )
                 }
             }

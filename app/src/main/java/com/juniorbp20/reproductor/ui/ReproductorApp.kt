@@ -1,20 +1,21 @@
 package com.juniorbp20.reproductor.ui
 
 import android.Manifest
+import androidx.compose.material.icons.filled.SmartDisplay
+import android.app.Activity
+import androidx.activity.result.IntentSenderRequest
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.ExtendedFloatingActionButton
+import com.juniorbp20.reproductor.FileOp
 import android.widget.Toast
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import com.juniorbp20.reproductor.Updater
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -119,7 +120,7 @@ import com.juniorbp20.reproductor.PlayerState
 import com.juniorbp20.reproductor.PlayerViewModel
 import com.juniorbp20.reproductor.Song
 
-private enum class Screen { SONGS, FOLDERS, DOWNLOADS, SETTINGS, ABOUT }
+private enum class Screen { SONGS, FOLDERS, YOUTUBE, SETTINGS, ABOUT }
 
 @Composable
 fun ReproductorApp(
@@ -186,6 +187,91 @@ fun ReproductorApp(
     val loading by vm.loading.collectAsStateWithLifecycle()
     val state by vm.player.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
+    var fileDialog by remember { mutableStateOf<FileDialog?>(null) }
+
+    // Diálogo del sistema que confirma borrar o modificar archivos.
+    val fileOpLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result -> vm.onFileOpResult(result.resultCode == Activity.RESULT_OK) }
+    val runFileOp: (FileOp) -> Unit = { op ->
+        fileDialog = null
+        vm.requestFileOp(op)?.let { fileOpLauncher.launch(IntentSenderRequest.Builder(it).build()) }
+    }
+    LaunchedEffect(Unit) {
+        vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
+
+    when (val d = fileDialog) {
+        null -> Unit
+        is FileDialog.RenameSong -> TextInputDialog(
+            title = "Cambiar nombre",
+            initial = d.song.fileName.substringBeforeLast('.'),
+            label = "Nombre",
+            confirmLabel = "Guardar",
+            onConfirm = { runFileOp(FileOp.RenameSong(d.song, it)) },
+            onDismiss = { fileDialog = null },
+        )
+        is FileDialog.MoveSong -> MoveDialog(
+            folders = folders.map { it.first },
+            currentFolder = d.song.folder,
+            onPick = { runFileOp(FileOp.MoveSongs(listOf(d.song), it)) },
+            onDismiss = { fileDialog = null },
+        )
+        FileDialog.NewFolder -> TextInputDialog(
+            title = "Nueva carpeta en Música",
+            initial = "",
+            label = "Nombre de la carpeta",
+            confirmLabel = "Crear",
+            onConfirm = {
+                vm.createFolder(it)
+                fileDialog = null
+            },
+            onDismiss = { fileDialog = null },
+        )
+        is FileDialog.RenameFolder -> TextInputDialog(
+            title = "Renombrar carpeta",
+            initial = d.folder.substringAfterLast('/'),
+            label = "Nombre",
+            confirmLabel = "Guardar",
+            onConfirm = { name ->
+                val parent = d.folder.substringBeforeLast('/', "")
+                val target = if (parent.isEmpty()) name else "$parent/$name"
+                val inFolder = songs.filter {
+                    it.folder == d.folder || it.folder.startsWith(d.folder + "/")
+                }
+                if (inFolder.isEmpty()) {
+                    vm.removeEmptyFolder(d.folder)
+                    vm.createFolder(target.removePrefix("Music/"))
+                    fileDialog = null
+                } else {
+                    runFileOp(FileOp.RenameFolder(inFolder, d.folder, target))
+                }
+            },
+            onDismiss = { fileDialog = null },
+        )
+        is FileDialog.DeleteFolder -> ConfirmDeleteFolderDialog(
+            folder = d.folder,
+            count = d.count,
+            onConfirm = {
+                val inFolder = songs.filter { it.folder == d.folder }
+                if (inFolder.isEmpty()) {
+                    vm.removeEmptyFolder(d.folder)
+                    fileDialog = null
+                } else {
+                    runFileOp(FileOp.DeleteSongs(inFolder))
+                }
+            },
+            onDismiss = { fileDialog = null },
+        )
+    }
+    val onSongAction: (Song, SongAction) -> Unit = { song, action ->
+        when (action) {
+            SongAction.RENAME -> fileDialog = FileDialog.RenameSong(song)
+            SongAction.MOVE -> fileDialog = FileDialog.MoveSong(song)
+            SongAction.DELETE -> runFileOp(FileOp.DeleteSongs(listOf(song)))
+        }
+    }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var screen by rememberSaveable { mutableStateOf(Screen.SONGS) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }
@@ -205,20 +291,6 @@ fun ReproductorApp(
             onRepeat = vm::cycleRepeat,
         )
         return
-    }
-
-    // Cuando termina una descarga, se vuelve a leer la biblioteca.
-    DisposableEffect(Unit) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) = vm.loadSongs()
-        }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        onDispose { context.unregisterReceiver(receiver) }
     }
 
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
@@ -253,7 +325,7 @@ fun ReproductorApp(
             AppDrawer(
                 current = screen,
                 songCount = songs.size,
-                folderCount = songs.map { it.folder }.distinct().size,
+                folderCount = folders.size,
                 onSelect = { target ->
                     if (target == Screen.SONGS) folder = null
                     screen = target
@@ -273,10 +345,14 @@ fun ReproductorApp(
                 miniPlayer = miniPlayer,
                 onClearFolder = { folder = null },
                 onSongClick = { song, queue -> vm.play(song, queue) },
+                onSongAction = onSongAction,
             )
 
             Screen.FOLDERS -> FoldersScreen(
-                songs = songs,
+                folders = folders,
+                onNewFolder = { fileDialog = FileDialog.NewFolder },
+                onRenameFolder = { fileDialog = FileDialog.RenameFolder(it) },
+                onDeleteFolder = { f, n -> fileDialog = FileDialog.DeleteFolder(f, n) },
                 menu = menuActions,
                 miniPlayer = miniPlayer,
                 onFolderClick = {
@@ -285,7 +361,7 @@ fun ReproductorApp(
                 },
             )
 
-            Screen.DOWNLOADS -> DownloadsScreen(onMenu = openDrawer, miniPlayer = miniPlayer)
+            Screen.YOUTUBE -> YouTubeScreen(onClose = { screen = Screen.SONGS })
 
             Screen.SETTINGS -> SettingsScreen(
                 settings = settings,
@@ -337,10 +413,10 @@ private fun AppDrawer(
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         NavigationDrawerItem(
-            label = { Text("Descargas") },
-            icon = { Icon(Icons.Filled.Download, contentDescription = null) },
-            selected = current == Screen.DOWNLOADS,
-            onClick = { onSelect(Screen.DOWNLOADS) },
+            label = { Text("YouTube") },
+            icon = { Icon(Icons.Filled.SmartDisplay, contentDescription = null) },
+            selected = current == Screen.YOUTUBE,
+            onClick = { onSelect(Screen.YOUTUBE) },
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
@@ -459,6 +535,7 @@ private fun LibraryScreen(
     miniPlayer: @Composable () -> Unit,
     onClearFolder: () -> Unit,
     onSongClick: (Song, List<Song>) -> Unit,
+    onSongAction: (Song, SongAction) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(songs, query) {
@@ -538,6 +615,7 @@ private fun LibraryScreen(
                             song = song,
                             isCurrent = song.id == state.currentSongId,
                             onClick = { onSongClick(song, filtered) },
+                            onAction = { onSongAction(song, it) },
                         )
                     }
                 }
@@ -548,17 +626,24 @@ private fun LibraryScreen(
 
 @Composable
 private fun FoldersScreen(
-    songs: List<Song>,
+    folders: List<Pair<String, Int>>,
     menu: MenuActions,
     miniPlayer: @Composable () -> Unit,
     onFolderClick: (String) -> Unit,
+    onNewFolder: () -> Unit,
+    onRenameFolder: (String) -> Unit,
+    onDeleteFolder: (String, Int) -> Unit,
 ) {
-    val folders = remember(songs) {
-        songs.groupingBy { it.folder }.eachCount().toList().sortedBy { it.first.lowercase() }
-    }
     Scaffold(
         topBar = { MainTopBar("Carpetas", "${folders.size} carpetas", menu) },
         bottomBar = miniPlayer,
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onNewFolder,
+                icon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
+                text = { Text("Nueva carpeta") },
+            )
+        },
     ) { padding ->
         LazyColumn(
             Modifier
@@ -566,6 +651,7 @@ private fun FoldersScreen(
                 .padding(padding)
         ) {
             items(folders, key = { it.first }) { (path, count) ->
+                var menuOpen by remember { mutableStateOf(false) }
                 ListItem(
                     modifier = Modifier.clickable { onFolderClick(path) },
                     leadingContent = {
@@ -587,9 +673,32 @@ private fun FoldersScreen(
                         Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
                     supportingContent = {
-                        Text(path, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "$path · " + if (count == 1) "1 canción" else "$count canciones",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     },
-                    trailingContent = { Text(if (count == 1) "1 canción" else "$count canciones") },
+                    trailingContent = {
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Opciones de carpeta")
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Renombrar") },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                    enabled = '/' in path || count == 0,
+                                    onClick = { menuOpen = false; onRenameFolder(path) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Eliminar") },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                    onClick = { menuOpen = false; onDeleteFolder(path, count) },
+                                )
+                            }
+                        }
+                    },
                 )
             }
         }
@@ -696,8 +805,14 @@ private fun AboutScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SongRow(song: Song, isCurrent: Boolean, onClick: () -> Unit) {
+private fun SongRow(
+    song: Song,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+    onAction: (SongAction) -> Unit,
+) {
     val accent = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
+    var menuOpen by remember { mutableStateOf(false) }
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         leadingContent = { Artwork(song.artworkUri, 48.dp) },
@@ -711,12 +826,36 @@ private fun SongRow(song: Song, isCurrent: Boolean, onClick: () -> Unit) {
             )
         },
         supportingContent = {
-            Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${song.artist} · ${formatTime(song.durationMs)}",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         },
         trailingContent = {
-            Text(formatTime(song.durationMs), style = MaterialTheme.typography.bodySmall)
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Opciones de la canción")
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Cambiar nombre") },
+                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                        onClick = { menuOpen = false; onAction(SongAction.RENAME) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Mover a carpeta") },
+                        leadingIcon = { Icon(Icons.Filled.DriveFileMove, contentDescription = null) },
+                        onClick = { menuOpen = false; onAction(SongAction.MOVE) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Eliminar") },
+                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                        onClick = { menuOpen = false; onAction(SongAction.DELETE) },
+                    )
+                }
+            }
         },
-        colors = ListItemDefaults.colors(),
     )
 }
 

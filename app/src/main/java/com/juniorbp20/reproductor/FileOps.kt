@@ -1,0 +1,94 @@
+package com.juniorbp20.reproductor
+
+import android.app.PendingIntent
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
+
+/** Operaciones sobre archivos de música que Android pide confirmar al usuario. */
+sealed interface FileOp {
+    data class DeleteSongs(val songs: List<Song>) : FileOp
+    data class RenameSong(val song: Song, val newName: String) : FileOp
+    data class MoveSongs(val songs: List<Song>, val targetFolder: String) : FileOp
+
+    /** Mueve todas las canciones de [from] a la carpeta [to] (renombrar carpeta). */
+    data class RenameFolder(val songs: List<Song>, val from: String, val to: String) : FileOp
+}
+
+object FileOps {
+
+    /**
+     * Carpetas raíz donde Android permite guardar audio. Las carpetas nuevas se
+     * crean dentro de "Music".
+     */
+    val allowedRoots = listOf(
+        "Music", "Download", "Podcasts", "Audiobooks", "Recordings",
+        "Ringtones", "Alarms", "Notifications",
+    )
+
+    fun isMovableTarget(folder: String): Boolean =
+        folder.substringBefore('/') in allowedRoots
+
+    private fun FileOp.songs(): List<Song> = when (this) {
+        is FileOp.DeleteSongs -> songs
+        is FileOp.RenameSong -> listOf(song)
+        is FileOp.MoveSongs -> songs
+        is FileOp.RenameFolder -> songs
+    }
+
+    /** Diálogo del sistema que pide permiso para modificar o borrar los archivos. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    fun permissionRequest(context: Context, op: FileOp): PendingIntent {
+        val uris = op.songs().map { it.uri }
+        val resolver = context.contentResolver
+        return if (op is FileOp.DeleteSongs) {
+            MediaStore.createDeleteRequest(resolver, uris)
+        } else {
+            MediaStore.createWriteRequest(resolver, uris)
+        }
+    }
+
+    /**
+     * Aplica el cambio una vez que el usuario lo aprobó. El borrado lo hace el
+     * propio sistema al aprobarlo. Devuelve el número de archivos que fallaron.
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    fun apply(context: Context, op: FileOp): Int {
+        val resolver = context.contentResolver
+        var failures = 0
+        fun update(song: Song, values: ContentValues) {
+            val ok = runCatching { resolver.update(song.uri, values, null, null) > 0 }
+                .getOrDefault(false)
+            if (!ok) failures++
+        }
+        when (op) {
+            is FileOp.DeleteSongs -> Unit
+
+            is FileOp.RenameSong -> {
+                val ext = op.song.fileName.substringAfterLast('.', "")
+                val base = op.newName.trim()
+                update(op.song, ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, if (ext.isEmpty()) base else "$base.$ext")
+                    put(MediaStore.Audio.Media.TITLE, base)
+                })
+            }
+
+            is FileOp.MoveSongs -> op.songs.forEach { song ->
+                update(song, ContentValues().apply {
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${op.targetFolder.trim('/')}/")
+                })
+            }
+
+            is FileOp.RenameFolder -> op.songs.forEach { song ->
+                // Mantiene las subcarpetas: "Music/Rock/80s" -> "Music/Clásicos/80s"
+                val newPath = op.to + song.folder.removePrefix(op.from)
+                update(song, ContentValues().apply {
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${newPath.trim('/')}/")
+                })
+            }
+        }
+        return failures
+    }
+}
