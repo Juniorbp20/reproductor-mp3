@@ -100,12 +100,13 @@ fun ReproductorApp(
     }
 
     LaunchedEffect(Unit) { if (!granted) launcher.launch(permissionsToAsk) }
-    // Si el permiso se concede desde Ajustes, se detecta al volver a la app.
+    // Al volver a la app: detecta si el permiso se concedió desde Ajustes y
+    // vuelve a leer la biblioteca por si se añadieron o borraron canciones.
     LifecycleResumeEffect(Unit) {
         granted = hasAudioPermission()
+        if (granted) vm.loadSongs()
         onPauseOrDispose { }
     }
-    LaunchedEffect(granted) { if (granted) vm.loadSongs() }
 
     if (!granted) {
         PermissionScreen(onRequest = { launcher.launch(permissionsToAsk) })
