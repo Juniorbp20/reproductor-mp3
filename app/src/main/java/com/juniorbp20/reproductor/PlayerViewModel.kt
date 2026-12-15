@@ -48,6 +48,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val songs: StateFlow<List<Song>> = combine(_songs, _settings) { all, s -> all.applySettings(s) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    private val _update = MutableStateFlow<UpdateInfo?>(null)
+    /** Actualización pendiente de ofrecer al usuario (null si no hay). */
+    val update: StateFlow<UpdateInfo?> = _update.asStateFlow()
+    private var dismissedUpdateCode = 0
+
+    /** Comprueba si hay versión nueva. Si [manual] es false, no repite una ya descartada. */
+    suspend fun checkForUpdate(manual: Boolean): UpdateInfo? {
+        val info = Updater.check()
+        _update.value = info?.takeIf { manual || it.versionCode != dismissedUpdateCode }
+        return info
+    }
+
+    fun dismissUpdate() {
+        dismissedUpdateCode = _update.value?.versionCode ?: dismissedUpdateCode
+        _update.value = null
+    }
+
     fun updateSettings(settings: AppSettings) {
         _settings.value = settings
         settingsRepo.save(settings)

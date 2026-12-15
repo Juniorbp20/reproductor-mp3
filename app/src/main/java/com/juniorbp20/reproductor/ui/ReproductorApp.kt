@@ -1,6 +1,20 @@
 package com.juniorbp20.reproductor.ui
 
 import android.Manifest
+import android.widget.Toast
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.juniorbp20.reproductor.Updater
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -105,7 +119,7 @@ import com.juniorbp20.reproductor.PlayerState
 import com.juniorbp20.reproductor.PlayerViewModel
 import com.juniorbp20.reproductor.Song
 
-private enum class Screen { SONGS, FOLDERS, SETTINGS, ABOUT }
+private enum class Screen { SONGS, FOLDERS, DOWNLOADS, SETTINGS, ABOUT }
 
 @Composable
 fun ReproductorApp(
@@ -128,12 +142,39 @@ fun ReproductorApp(
     }
 
     LaunchedEffect(Unit) { if (!granted) launcher.launch(permissionsToAsk) }
+    val context = LocalContext.current
+    val updateScope = rememberCoroutineScope()
     // Al volver a la app: detecta si el permiso se concedió desde Ajustes y
     // vuelve a leer la biblioteca por si se añadieron o borraron canciones.
     LifecycleResumeEffect(Unit) {
         granted = hasAudioPermission()
         if (granted) vm.loadSongs()
+        // Cada vez que se entra en la app se busca una versión nueva.
+        updateScope.launch { vm.checkForUpdate(manual = false) }
         onPauseOrDispose { }
+    }
+
+    val update by vm.update.collectAsStateWithLifecycle()
+    update?.let { info ->
+        AlertDialog(
+            onDismissRequest = vm::dismissUpdate,
+            title = { Text("Nueva versión disponible") },
+            text = {
+                Text(
+                    "Hay una versión nueva del Reproductor (${info.name}). " +
+                        "¿Desea descargarla e instalarla ahora?"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Updater.downloadAndInstall(context, info)
+                    vm.dismissUpdate()
+                }) { Text("Actualizar") }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissUpdate) { Text("Más tarde") }
+            },
+        )
     }
 
     if (!granted) {
@@ -166,6 +207,20 @@ fun ReproductorApp(
         return
     }
 
+    // Cuando termina una descarga, se vuelve a leer la biblioteca.
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) = vm.loadSongs()
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
     BackHandler(enabled = !drawerState.isOpen && (screen != Screen.SONGS || folder != null)) {
         if (screen == Screen.SONGS) folder = null else screen = Screen.SONGS
@@ -177,6 +232,13 @@ fun ReproductorApp(
         onRefresh = vm::loadSongs,
         onSettings = { screen = Screen.SETTINGS },
         onAbout = { screen = Screen.ABOUT },
+        onCheckUpdates = {
+            updateScope.launch {
+                if (vm.checkForUpdate(manual = true) == null) {
+                    Toast.makeText(context, "Ya tiene la última versión", Toast.LENGTH_SHORT).show()
+                }
+            }
+        },
     )
     val miniPlayer: @Composable () -> Unit = {
         if (state.currentSongId != null) {
@@ -223,6 +285,8 @@ fun ReproductorApp(
                 },
             )
 
+            Screen.DOWNLOADS -> DownloadsScreen(onMenu = openDrawer, miniPlayer = miniPlayer)
+
             Screen.SETTINGS -> SettingsScreen(
                 settings = settings,
                 onChange = vm::updateSettings,
@@ -239,6 +303,7 @@ private class MenuActions(
     val onRefresh: () -> Unit,
     val onSettings: () -> Unit,
     val onAbout: () -> Unit,
+    val onCheckUpdates: () -> Unit,
 )
 
 @Composable
@@ -269,6 +334,13 @@ private fun AppDrawer(
             icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
             selected = current == Screen.FOLDERS,
             onClick = { onSelect(Screen.FOLDERS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Descargas") },
+            icon = { Icon(Icons.Filled.Download, contentDescription = null) },
+            selected = current == Screen.DOWNLOADS,
+            onClick = { onSelect(Screen.DOWNLOADS) },
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
@@ -325,6 +397,11 @@ private fun MainTopBar(title: String, subtitle: String, menu: MenuActions) {
                         text = { Text("Ajustes") },
                         leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                         onClick = { overflowOpen = false; menu.onSettings() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Buscar actualizaciones") },
+                        leadingIcon = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
+                        onClick = { overflowOpen = false; menu.onCheckUpdates() },
                     )
                     DropdownMenuItem(
                         text = { Text("Acerca de") },

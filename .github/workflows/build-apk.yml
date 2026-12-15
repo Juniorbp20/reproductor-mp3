@@ -2,7 +2,7 @@ name: Compilar APK
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, master, "claude/**"]
   workflow_dispatch:
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
       - name: Compilar APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon assembleRelease -PbuildNumber=${{ github.run_number }}
           cp app/build/outputs/apk/release/app-release.apk Reproductor.apk
 
       - uses: actions/upload-artifact@v4
@@ -38,8 +38,11 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Reproductor (compilación ${{ github.run_number }})
           target_commitish: ${{ github.sha }}
-          make_latest: true
+          # Solo lo compilado desde la rama principal se publica como versión
+          # estable; la app instalada se actualiza únicamente con esas versiones.
+          prerelease: ${{ github.ref_name != 'main' && github.ref_name != 'master' }}
+          make_latest: ${{ github.ref_name == 'main' || github.ref_name == 'master' }}
           files: Reproductor.apk
           body: |
-            APK del reproductor de música local para Android.
+            APK del reproductor de música local para Android (rama ${{ github.ref_name }}).
             Descárguelo desde el teléfono y ábralo para instalarlo.
