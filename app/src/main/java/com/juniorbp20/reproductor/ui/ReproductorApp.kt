@@ -3,7 +3,6 @@
 package com.juniorbp20.reproductor.ui
 
 import android.Manifest
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
@@ -143,7 +142,7 @@ import com.juniorbp20.reproductor.PlayerState
 import com.juniorbp20.reproductor.PlayerViewModel
 import com.juniorbp20.reproductor.Song
 
-private enum class Screen { SONGS, FOLDERS, DOWNLOAD, SETTINGS, ABOUT }
+private enum class Screen { SONGS, FOLDERS, SETTINGS, ABOUT }
 
 @Composable
 fun ReproductorApp(
@@ -215,7 +214,6 @@ fun ReproductorApp(
     val folders by vm.folders.collectAsStateWithLifecycle()
     val folderFilter by vm.folderFilter.collectAsStateWithLifecycle()
     val sleepTimer by vm.sleepTimer.collectAsStateWithLifecycle()
-    val sharedUrl by vm.sharedUrl.collectAsStateWithLifecycle()
     var fileDialog by remember { mutableStateOf<FileDialog?>(null) }
 
     // Diálogo del sistema que confirma borrar o modificar archivos.
@@ -325,13 +323,6 @@ fun ReproductorApp(
         if (screen == Screen.SONGS || screen == Screen.FOLDERS) lastMain = screen
     }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    // Al recibir un enlace con «Compartir», ir directamente a Descargar.
-    LaunchedEffect(sharedUrl) {
-        if (sharedUrl != null) {
-            showPlayer = false
-            screen = Screen.DOWNLOAD
-        }
-    }
     val scope = rememberCoroutineScope()
 
     if (showPlayer && state.currentSongId != null) {
@@ -434,13 +425,6 @@ fun ReproductorApp(
                 },
             )
 
-            Screen.DOWNLOAD -> DownloadScreen(
-                sharedUrl = sharedUrl,
-                onSharedUrlConsumed = { vm.setSharedUrl(null) },
-                onMenu = openDrawer,
-                miniPlayer = miniPlayer,
-            )
-
             Screen.SETTINGS -> SettingsScreen(
                 settings = settings,
                 onChange = vm::updateSettings,
@@ -491,13 +475,6 @@ private fun AppDrawer(
             icon = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
             selected = current == Screen.SONGS,
             onClick = { onSelect(Screen.SONGS) },
-            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-        )
-        NavigationDrawerItem(
-            label = { Text("Descargar") },
-            icon = { Icon(Icons.Filled.Download, contentDescription = null) },
-            selected = current == Screen.DOWNLOAD,
-            onClick = { onSelect(Screen.DOWNLOAD) },
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         NavigationDrawerItem(
