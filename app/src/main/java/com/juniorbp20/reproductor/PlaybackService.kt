@@ -30,6 +30,26 @@ class PlaybackService : MediaSessionService() {
     private val sleepRunnable = Runnable { mediaSession?.player?.pause() }
     private lateinit var prefs: SharedPreferences
     private lateinit var library: LibraryStore
+    private lateinit var eqStore: EqStore
+    private lateinit var effects: AudioEffects
+
+    // El ecualizador se cambia desde la app; aquí se aplica al momento.
+    private val eqListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> effects.apply() }
+
+    // Guarda periódicamente la posición para poder continuar al reabrir.
+    private val saveRunnable = object : Runnable {
+        override fun run() {
+            saveResumeState()
+            if (exoPlayer?.isPlaying == true) handler.postDelayed(this, 15_000L)
+        }
+    }
+
+    private fun saveResumeState() {
+        val player = exoPlayer ?: return
+        val ids = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+        if (ids.isEmpty()) return
+        library.saveResume(ids, player.currentMediaItemIndex, player.currentPosition)
+    }
 
     // Aplica en vivo los ajustes que afectan al reproductor.
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -56,6 +76,10 @@ class PlaybackService : MediaSessionService() {
             .build()
         exoPlayer = player
         library = LibraryStore(this)
+        eqStore = EqStore(this)
+        effects = AudioEffects(eqStore)
+        effects.attach(player.audioSessionId)
+        eqStore.prefs.registerOnSharedPreferenceChangeListener(eqListener)
         prefs = getSharedPreferences(SettingsRepository.PREFS_NAME, MODE_PRIVATE)
         applyPlayerSettings()
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
@@ -63,12 +87,19 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (!isPlaying && player.pauseAtEndOfMediaItems) player.pauseAtEndOfMediaItems = false
+                handler.removeCallbacks(saveRunnable)
+                if (isPlaying) handler.postDelayed(saveRunnable, 15_000L) else saveResumeState()
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                effects.attach(audioSessionId)
             }
 
             // Historial para «Recientes» y «Más escuchadas».
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val id = mediaItem?.mediaId?.toLongOrNull() ?: return
                 if (player.playWhenReady) library.recordPlay(id)
+                saveResumeState()
             }
         })
 
@@ -135,6 +166,7 @@ class PlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        saveResumeState()
         val player = mediaSession?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
@@ -142,7 +174,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        saveResumeState()
         handler.removeCallbacks(sleepRunnable)
+        handler.removeCallbacks(saveRunnable)
+        eqStore.prefs.unregisterOnSharedPreferenceChangeListener(eqListener)
+        effects.release()
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
         mediaSession?.run {
             player.release()

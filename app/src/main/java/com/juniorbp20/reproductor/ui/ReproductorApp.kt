@@ -119,6 +119,9 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
@@ -147,7 +150,10 @@ import com.juniorbp20.reproductor.PlayerState
 import com.juniorbp20.reproductor.PlayerViewModel
 import com.juniorbp20.reproductor.Song
 
-private enum class Screen { SONGS, FOLDERS, PLAYLISTS, PLAYLIST, SETTINGS, ABOUT }
+private enum class Screen { SONGS, FOLDERS, PLAYLISTS, ARTISTS, ALBUMS, PLAYLIST, SETTINGS, ABOUT }
+
+/** Pantallas que se abren desde el menú lateral y muestran el reproductor mini. */
+private val MAIN_SCREENS = setOf(Screen.SONGS, Screen.FOLDERS, Screen.PLAYLISTS, Screen.ARTISTS, Screen.ALBUMS)
 
 @Composable
 fun ReproductorApp(
@@ -226,6 +232,10 @@ fun ReproductorApp(
     val mostPlayed by vm.mostPlayed.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
     val queueIndex by vm.queueIndex.collectAsStateWithLifecycle()
+    val artists by vm.artists.collectAsStateWithLifecycle()
+    val albums by vm.albums.collectAsStateWithLifecycle()
+    val eqInfo by vm.eqInfo.collectAsStateWithLifecycle()
+    val eq by vm.eq.collectAsStateWithLifecycle()
     var fileDialog by remember { mutableStateOf<FileDialog?>(null) }
 
     // Diálogo del sistema que confirma borrar o modificar archivos.
@@ -372,6 +382,7 @@ fun ReproductorApp(
     }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
+    var showEq by rememberSaveable { mutableStateOf(false) }
     // Lista abierta en la pantalla PLAYLIST (id propio o una de SmartList).
     var openList by rememberSaveable { mutableStateOf<String?>(null) }
     // La pantalla principal es Carpetas.
@@ -379,11 +390,21 @@ fun ReproductorApp(
     // Última pantalla principal (Carpetas o Canciones), para volver desde Ajustes.
     var lastMain by rememberSaveable { mutableStateOf(Screen.FOLDERS) }
     LaunchedEffect(screen) {
-        if (screen == Screen.SONGS || screen == Screen.FOLDERS || screen == Screen.PLAYLISTS) lastMain = screen
+        if (screen in MAIN_SCREENS) lastMain = screen
     }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
+    if (showEq) {
+        EqualizerScreen(
+            info = eqInfo,
+            eq = eq,
+            onChange = vm::setEq,
+            onRefreshInfo = vm::refreshEqInfo,
+            onBack = { showEq = false },
+        )
+        return
+    }
     if (showPlayer && state.currentSongId != null && showQueue) {
         QueueScreen(
             queue = queue,
@@ -403,6 +424,7 @@ fun ReproductorApp(
             isFavorite = state.currentSongId in favorites,
             onToggleFavorite = { state.currentSongId?.let(vm::toggleFavorite) },
             onOpenQueue = { showQueue = true },
+            onOpenEqualizer = { showEq = true },
             onAddToPlaylist = {
                 songs.firstOrNull { it.id == state.currentSongId }?.let {
                     fileDialog = FileDialog.AddToPlaylist(listOf(it))
@@ -429,8 +451,8 @@ fun ReproductorApp(
     // El filtro de carpetas solo cambia cuando el usuario lo quita; Atrás no lo borra.
     BackHandler(enabled = !drawerState.isOpen && screen != Screen.FOLDERS) {
         screen = when (screen) {
-            Screen.SONGS, Screen.PLAYLISTS -> Screen.FOLDERS
-            Screen.PLAYLIST -> Screen.PLAYLISTS
+            Screen.SONGS, Screen.PLAYLISTS, Screen.ARTISTS, Screen.ALBUMS -> Screen.FOLDERS
+            Screen.PLAYLIST -> lastMain
             else -> lastMain
         }
     }
@@ -458,13 +480,15 @@ fun ReproductorApp(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = screen == Screen.SONGS || screen == Screen.FOLDERS || screen == Screen.PLAYLISTS,
+        gesturesEnabled = screen in MAIN_SCREENS,
         drawerContent = {
             AppDrawer(
                 current = screen,
                 songCount = songs.size,
                 folderCount = folders.size,
                 playlistCount = playlists.size,
+                artistCount = artists.size,
+                albumCount = albums.size,
                 onSelect = { target ->
                     screen = target
                     scope.launch { drawerState.close() }
@@ -516,11 +540,15 @@ fun ReproductorApp(
             Screen.PLAYLIST -> {
                 val id = openList
                 val own = playlists.firstOrNull { it.id == id }
-                val back = { screen = Screen.PLAYLISTS }
-                val listSongs = when (id) {
-                    SmartList.FAVORITES -> favoriteSongs
-                    SmartList.RECENT -> recentSongs
-                    SmartList.MOST_PLAYED -> mostPlayed.map { it.first }
+                val back = { screen = lastMain }
+                val listSongs = when {
+                    id == SmartList.FAVORITES -> favoriteSongs
+                    id == SmartList.RECENT -> recentSongs
+                    id == SmartList.MOST_PLAYED -> mostPlayed.map { it.first }
+                    id?.startsWith(BrowseList.ARTIST) == true ->
+                        artists.firstOrNull { it.first == id.removePrefix(BrowseList.ARTIST) }?.second.orEmpty()
+                    id?.startsWith(BrowseList.ALBUM) == true ->
+                        albums.firstOrNull { it.name == id.removePrefix(BrowseList.ALBUM) }?.songs.orEmpty()
                     else -> own?.let { vm.songsOf(it) } ?: emptyList()
                 }
                 if (id == null || (own == null && !id.startsWith("@"))) {
@@ -528,10 +556,12 @@ fun ReproductorApp(
                 } else {
                     val plays = remember(mostPlayed) { mostPlayed.associate { it.first.id to it.second } }
                     PlaylistDetailScreen(
-                        title = when (id) {
-                            SmartList.FAVORITES -> "Favoritas"
-                            SmartList.RECENT -> "Recientes"
-                            SmartList.MOST_PLAYED -> "Más escuchadas"
+                        title = when {
+                            id == SmartList.FAVORITES -> "Favoritas"
+                            id == SmartList.RECENT -> "Recientes"
+                            id == SmartList.MOST_PLAYED -> "Más escuchadas"
+                            id.startsWith(BrowseList.ARTIST) -> id.removePrefix(BrowseList.ARTIST)
+                            id.startsWith(BrowseList.ALBUM) -> id.removePrefix(BrowseList.ALBUM)
                             else -> own?.name ?: ""
                         },
                         songs = listSongs,
@@ -539,15 +569,19 @@ fun ReproductorApp(
                         currentSongId = state.currentSongId,
                         favorites = favorites,
                         supporting = { song ->
-                            if (id == SmartList.MOST_PLAYED) {
-                                val n = plays[song.id] ?: 0
-                                "${song.artist} · " + if (n == 1) "1 escucha" else "$n escuchas"
-                            } else null
+                            when {
+                                id == SmartList.MOST_PLAYED -> {
+                                    val n = plays[song.id] ?: 0
+                                    "${song.artist} · " + if (n == 1) "1 escucha" else "$n escuchas"
+                                }
+                                id.startsWith(BrowseList.ARTIST) -> "${song.album} · ${formatTime(song.durationMs)}"
+                                else -> null
+                            }
                         },
                         emptyText = when (id) {
                             SmartList.FAVORITES -> "Aún no tiene favoritas. Pulse el corazón en la pantalla de reproducción o use el menú de una canción."
                             SmartList.RECENT, SmartList.MOST_PLAYED -> "Aquí aparecerán las canciones que vaya escuchando."
-                            else -> "Esta lista está vacía. Mantenga pulsadas canciones en «Canciones» y elija «Añadir a una lista»."
+                            else -> if (id.startsWith("@")) "No hay canciones." else "Esta lista está vacía. Mantenga pulsadas canciones en «Canciones» y elija «Añadir a una lista»."
                         },
                         miniPlayer = miniPlayer,
                         onBack = back,
@@ -584,7 +618,28 @@ fun ReproductorApp(
                 settings = settings,
                 onChange = vm::updateSettings,
                 onCheckUpdates = menuActions.onCheckUpdates,
+                onOpenEqualizer = { showEq = true },
                 onBack = { screen = lastMain },
+            )
+
+            Screen.ARTISTS -> ArtistsScreen(
+                artists = artists,
+                menu = menuActions,
+                miniPlayer = miniPlayer,
+                onOpen = {
+                    openList = BrowseList.ARTIST + it
+                    screen = Screen.PLAYLIST
+                },
+            )
+
+            Screen.ALBUMS -> AlbumsScreen(
+                albums = albums,
+                menu = menuActions,
+                miniPlayer = miniPlayer,
+                onOpen = {
+                    openList = BrowseList.ALBUM + it
+                    screen = Screen.PLAYLIST
+                },
             )
 
             Screen.ABOUT -> AboutScreen(onBack = { screen = lastMain })
@@ -607,6 +662,8 @@ private fun AppDrawer(
     songCount: Int,
     folderCount: Int,
     playlistCount: Int,
+    artistCount: Int,
+    albumCount: Int,
     onSelect: (Screen) -> Unit,
     onImport: () -> Unit,
 ) {
@@ -637,8 +694,24 @@ private fun AppDrawer(
             label = { Text("Listas y favoritas") },
             badge = { Text("$playlistCount") },
             icon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
-            selected = current == Screen.PLAYLISTS || current == Screen.PLAYLIST,
+            selected = current == Screen.PLAYLISTS,
             onClick = { onSelect(Screen.PLAYLISTS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Artistas") },
+            badge = { Text("$artistCount") },
+            icon = { Icon(Icons.Filled.Person, contentDescription = null) },
+            selected = current == Screen.ARTISTS,
+            onClick = { onSelect(Screen.ARTISTS) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+        NavigationDrawerItem(
+            label = { Text("Álbumes") },
+            badge = { Text("$albumCount") },
+            icon = { Icon(Icons.Filled.Album, contentDescription = null) },
+            selected = current == Screen.ALBUMS,
+            onClick = { onSelect(Screen.ALBUMS) },
             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
         )
         NavigationDrawerItem(
@@ -1127,7 +1200,7 @@ private fun FoldersScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -1154,6 +1227,7 @@ private fun SettingsScreen(
     settings: AppSettings,
     onChange: (AppSettings) -> Unit,
     onCheckUpdates: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onBack: () -> Unit,
 ) {
     SubScreen("Ajustes", onBack) {
@@ -1192,6 +1266,17 @@ private fun SettingsScreen(
             subtitle = "Omite las partes en silencio de las canciones.",
             checked = settings.skipSilence,
         ) { onChange(settings.copy(skipSilence = it)) }
+        ListItem(
+            modifier = Modifier.clickable(onClick = onOpenEqualizer),
+            leadingContent = { Icon(Icons.Filled.GraphicEq, contentDescription = null) },
+            headlineContent = { Text("Ecualizador") },
+            supportingContent = { Text("Preajustes, bandas y refuerzo de graves.") },
+        )
+        SwitchRow(
+            title = "Continuar donde lo dejó",
+            subtitle = "Al abrir la app, deja preparada la última canción en el mismo punto.",
+            checked = settings.resumeLast,
+        ) { onChange(settings.copy(resumeLast = it)) }
         SwitchRow(
             title = "Mantener la pantalla encendida",
             subtitle = "Mientras está abierta la pantalla de reproducción.",
@@ -1445,6 +1530,7 @@ private fun NowPlayingScreen(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onClose: () -> Unit,
     onPlayPause: () -> Unit,
@@ -1713,6 +1799,9 @@ private fun NowPlayingScreen(
                 }
                 IconButton(onClick = onAddToPlaylist) {
                     Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Añadir a una lista")
+                }
+                IconButton(onClick = onOpenEqualizer) {
+                    Icon(Icons.Filled.GraphicEq, contentDescription = "Ecualizador")
                 }
                 IconButton(onClick = onOpenQueue) {
                     Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Cola de reproducción")

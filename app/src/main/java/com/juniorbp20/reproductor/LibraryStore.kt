@@ -87,7 +87,27 @@ class LibraryStore(context: Context) {
         prefs.edit().remove(KEY_STATS).apply()
     }
 
+    // ---- Continuar donde se quedó ----
+
+    fun saveResume(songIds: List<Long>, index: Int, positionMs: Long) {
+        prefs.edit()
+            .putString(KEY_RESUME_IDS, songIds.joinToString(","))
+            .putInt(KEY_RESUME_INDEX, index)
+            .putLong(KEY_RESUME_POS, positionMs)
+            .apply()
+    }
+
+    /** Última cola, canción y posición guardadas, o null si no hay. */
+    fun loadResume(): Triple<List<Long>, Int, Long>? {
+        val ids = prefs.getString(KEY_RESUME_IDS, null)?.split(',')?.mapNotNull { it.toLongOrNull() }
+        if (ids.isNullOrEmpty()) return null
+        return Triple(ids, prefs.getInt(KEY_RESUME_INDEX, 0), prefs.getLong(KEY_RESUME_POS, 0L))
+    }
+
     companion object {
+        const val KEY_RESUME_IDS = "continuar_cola"
+        const val KEY_RESUME_INDEX = "continuar_indice"
+        const val KEY_RESUME_POS = "continuar_posicion"
         const val PREFS_NAME = "biblioteca"
         const val KEY_FAVORITES = "favoritas"
         const val KEY_PLAYLISTS = "listas"

@@ -56,6 +56,9 @@ data class QueueEntry(
     val artworkUri: Uri?,
 )
 
+/** Álbum agrupado a partir de las etiquetas de las canciones. */
+data class Album(val name: String, val artist: String, val artworkUri: Uri?, val songs: List<Song>)
+
 /** Temporizador de apagado: [endAtMs] es la hora de parada, o null si es "al terminar la canción". */
 data class SleepTimer(val endAtMs: Long?)
 
@@ -112,6 +115,43 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         ).mapNotNull { e -> byId[e.key]?.let { it to e.value.count } }
             .take(SMART_LIST_SIZE)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Artistas con sus canciones, por orden alfabético. */
+    val artists: StateFlow<List<Pair<String, List<Song>>>> = songs.map { list ->
+        list.groupBy { it.artist.ifBlank { "Artista desconocido" } }
+            .toList()
+            .sortedBy { it.first.lowercase() }
+            .map { (name, s) -> name to s.sortedWith(compareBy({ it.album.lowercase() }, { it.title.lowercase() })) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Álbumes con sus canciones, por orden alfabético. */
+    val albums: StateFlow<List<Album>> = songs.map { list ->
+        list.groupBy { it.album.ifBlank { UNKNOWN_ALBUM } }
+            .map { (name, s) ->
+                val byArtist = s.groupingBy { it.artist }.eachCount()
+                val artist = if (byArtist.size == 1) byArtist.keys.first() else "Varios artistas"
+                Album(name, artist, s.first().artworkUri, s.sortedBy { it.title.lowercase() })
+            }
+            .sortedBy { it.name.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // ---- Ecualizador ----
+
+    private val eqStore = EqStore(app)
+    private val _eqInfo = MutableStateFlow(eqStore.loadInfo())
+    /** Bandas y preajustes del teléfono (null hasta que el servicio los publique). */
+    val eqInfo: StateFlow<EqInfo?> = _eqInfo.asStateFlow()
+    private val _eq = MutableStateFlow(eqStore.load())
+    val eq: StateFlow<EqSettings> = _eq.asStateFlow()
+
+    fun refreshEqInfo() {
+        _eqInfo.value = eqStore.loadInfo()
+    }
+
+    fun setEq(settings: EqSettings) {
+        _eq.value = settings
+        eqStore.save(settings)
+    }
 
     fun songsOf(playlist: Playlist): List<Song> {
         val byId = songsById.value
@@ -372,6 +412,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.addListener(listener)
             c.setPlaybackSpeed(settingsRepo.loadSpeed())
             controller = c
+            tryResume()
             refreshState()
             startProgressUpdates()
         }
@@ -384,6 +425,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 SongRepository.loadSongs(getApplication())
             }
             _loading.value = false
+            tryResume()
         }
     }
 
@@ -394,6 +436,31 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         c.setMediaItems(queue.map { it.toMediaItem() }, startIndex, 0L)
         c.prepare()
         c.play()
+    }
+
+    private var resumeAttempted = false
+
+    /**
+     * Al abrir la app, deja preparada la última canción en el punto donde se
+     * quedó (sin empezar a sonar). Solo si el reproductor está vacío.
+     */
+    private fun tryResume() {
+        val c = controller ?: return
+        if (resumeAttempted || _songs.value.isEmpty()) return
+        resumeAttempted = true
+        if (!_settings.value.resumeLast || c.mediaItemCount > 0) return
+        val (ids, index, position) = library.loadResume() ?: return
+        val byId = _songs.value.associateBy { it.id }
+        val target = ids.getOrNull(index)
+        val found = ids.mapNotNull { byId[it] }
+        if (found.isEmpty()) return
+        val start = found.indexOfFirst { it.id == target }
+        c.setMediaItems(
+            found.map { it.toMediaItem() },
+            start.coerceAtLeast(0),
+            if (start >= 0) position else 0L,
+        )
+        c.prepare()
     }
 
     /** Reproduce toda [list] desde el principio, o en orden aleatorio. */
@@ -574,6 +641,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 private const val SMART_LIST_SIZE = 100
+const val UNKNOWN_ALBUM = "Álbum desconocido"
 
 private fun Song.toMediaItem(): MediaItem =
     MediaItem.Builder()
