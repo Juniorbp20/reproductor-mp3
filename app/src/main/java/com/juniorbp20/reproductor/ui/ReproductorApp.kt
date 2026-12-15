@@ -429,6 +429,7 @@ fun ReproductorApp(
         QueueScreen(
             queue = queue,
             currentIndex = queueIndex,
+            reorderable = !state.shuffle,
             onClose = { showQueue = false },
             onPlay = vm::playQueueItem,
             onMove = vm::moveQueueItem,

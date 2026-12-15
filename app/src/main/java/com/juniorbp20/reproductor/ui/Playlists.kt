@@ -368,6 +368,8 @@ internal fun PlaylistDetailScreen(
 internal fun QueueScreen(
     queue: List<QueueEntry>,
     currentIndex: Int,
+    /** En aleatorio no se puede reordenar: el orden lo decide el reproductor. */
+    reorderable: Boolean,
     onClose: () -> Unit,
     onPlay: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
@@ -381,8 +383,10 @@ internal fun QueueScreen(
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) { if (currentIndex > 0) listState.scrollToItem(currentIndex) }
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+        val fromIndex = items[from.index].index
+        val toIndex = items[to.index].index
         items = items.toMutableList().apply { add(to.index, removeAt(from.index)) }
-        onMove(from.index, to.index)
+        onMove(fromIndex, toIndex)
     }
 
     Scaffold(
@@ -419,11 +423,11 @@ internal fun QueueScreen(
                 .padding(padding),
         ) {
             itemsIndexed(items, key = { _, e -> e.key }) { index, entry ->
-                ReorderableItem(reorderState, key = entry.key) { isDragging ->
+                ReorderableItem(reorderState, key = entry.key, enabled = reorderable) { isDragging ->
                     val isCurrent = index == currentIndex
                     Surface(tonalElevation = if (isDragging) 8.dp else 0.dp) {
                         ListItem(
-                            modifier = Modifier.clickable { onPlay(index) },
+                            modifier = Modifier.clickable { onPlay(entry.index) },
                             colors = ListItemDefaults.colors(
                                 containerColor = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer
                                 else MaterialTheme.colorScheme.surface,
@@ -461,18 +465,20 @@ internal fun QueueScreen(
                             trailingContent = {
                                 Row(horizontalArrangement = Arrangement.End) {
                                     if (!isCurrent) {
-                                        IconButton(onClick = { onRemove(index) }) {
+                                        IconButton(onClick = { onRemove(entry.index) }) {
                                             Icon(Icons.Filled.Close, contentDescription = "Quitar de la cola")
                                         }
                                     }
-                                    IconButton(
-                                        onClick = {},
-                                        modifier = Modifier.draggableHandle(
-                                            onDragStarted = { dragging = true },
-                                            onDragStopped = { dragging = false },
-                                        ),
-                                    ) {
-                                        Icon(Icons.Filled.DragHandle, contentDescription = "Arrastrar para reordenar")
+                                    if (reorderable) {
+                                        IconButton(
+                                            onClick = {},
+                                            modifier = Modifier.draggableHandle(
+                                                onDragStarted = { dragging = true },
+                                                onDragStopped = { dragging = false },
+                                            ),
+                                        ) {
+                                            Icon(Icons.Filled.DragHandle, contentDescription = "Arrastrar para reordenar")
+                                        }
                                     }
                                 }
                             },
