@@ -50,6 +50,8 @@ data class PlayerState(
 /** Una canción de la cola de reproducción. [key] es único aunque la canción se repita. */
 data class QueueEntry(
     val key: String,
+    /** Posición real en la lista del reproductor (puede diferir del orden mostrado en aleatorio). */
+    val index: Int,
     val songId: Long?,
     val title: String,
     val artist: String,
@@ -91,7 +93,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (key == LibraryStore.KEY_STATS || key == null) _stats.value = library.loadStats()
     }
 
-    private val songsById: StateFlow<Map<Long, Song>> = _songs
+    // Solo canciones visibles: así las listas respetan la duración mínima de los ajustes.
+    private val songsById: StateFlow<Map<Long, Song>> = songs
         .map { list -> list.associateBy { it.id } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
@@ -537,8 +540,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Vacía la cola salvo la canción que suena. */
     fun clearUpcoming() {
         val c = controller ?: return
-        val i = c.currentMediaItemIndex
-        if (i + 1 < c.mediaItemCount) c.removeMediaItems(i + 1, c.mediaItemCount)
+        val order = playOrder(c)
+        val pos = order.indexOf(c.currentMediaItemIndex)
+        // De mayor a menor para que los índices pendientes no se desplacen.
+        order.drop(pos + 1).sortedDescending().forEach { c.removeMediaItem(it) }
+    }
+
+    /** Índices en el orden en que sonarán (tiene en cuenta el modo aleatorio). */
+    private fun playOrder(c: MediaController): List<Int> {
+        val timeline = c.currentTimeline
+        if (timeline.isEmpty) return emptyList()
+        if (!c.shuffleModeEnabled) return (0 until timeline.windowCount).toList()
+        val order = ArrayList<Int>(timeline.windowCount)
+        var i = timeline.getFirstWindowIndex(true)
+        while (i != androidx.media3.common.C.INDEX_UNSET && order.size < timeline.windowCount) {
+            order += i
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+        }
+        return order
     }
 
     fun togglePlayPause() {
@@ -617,18 +636,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshQueue(c: MediaController) {
         val seen = HashMap<String, Int>()
-        _queue.value = (0 until c.mediaItemCount).map { i ->
+        val order = playOrder(c)
+        _queue.value = order.map { i ->
             val item = c.getMediaItemAt(i)
             val n = seen.merge(item.mediaId, 1, Int::plus)!!
             QueueEntry(
                 key = "${item.mediaId}#$n",
+                index = i,
                 songId = item.mediaId.toLongOrNull(),
                 title = item.mediaMetadata.title?.toString() ?: "",
                 artist = item.mediaMetadata.artist?.toString() ?: "",
                 artworkUri = item.mediaMetadata.artworkUri,
             )
         }
-        _queueIndex.value = if (c.mediaItemCount == 0) -1 else c.currentMediaItemIndex
+        _queueIndex.value = order.indexOf(c.currentMediaItemIndex)
     }
 
     private fun refreshState() {
