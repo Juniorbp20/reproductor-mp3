@@ -148,7 +148,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadLyrics(songId: Long) {
         if (_lyrics.value?.songId == songId) return
-        val song = songsById.value[songId]
+        // Sin filtrar: la canción que suena puede estar oculta por la duración mínima.
+        val song = _songs.value.firstOrNull { it.id == songId }
         _lyrics.value = LyricsState(songId, null, loading = song != null)
         if (song == null) return
         viewModelScope.launch {

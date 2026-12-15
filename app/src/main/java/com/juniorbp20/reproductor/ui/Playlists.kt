@@ -383,10 +383,9 @@ internal fun QueueScreen(
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) { if (currentIndex > 0) listState.scrollToItem(currentIndex) }
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
-        val fromIndex = items[from.index].index
-        val toIndex = items[to.index].index
+        // Solo se reordena sin aleatorio, donde la posición mostrada es la del reproductor.
         items = items.toMutableList().apply { add(to.index, removeAt(from.index)) }
-        onMove(fromIndex, toIndex)
+        onMove(from.index, to.index)
     }
 
     Scaffold(
