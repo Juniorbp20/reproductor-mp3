@@ -29,6 +29,7 @@ class PlaybackService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private val sleepRunnable = Runnable { mediaSession?.player?.pause() }
     private lateinit var prefs: SharedPreferences
+    private lateinit var library: LibraryStore
 
     // Aplica en vivo los ajustes que afectan al reproductor.
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -54,6 +55,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // pausa al desconectar auriculares
             .build()
         exoPlayer = player
+        library = LibraryStore(this)
         prefs = getSharedPreferences(SettingsRepository.PREFS_NAME, MODE_PRIVATE)
         applyPlayerSettings()
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
@@ -61,6 +63,12 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (!isPlaying && player.pauseAtEndOfMediaItems) player.pauseAtEndOfMediaItems = false
+            }
+
+            // Historial para «Recientes» y «Más escuchadas».
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val id = mediaItem?.mediaId?.toLongOrNull() ?: return
+                if (player.playWhenReady) library.recordPlay(id)
             }
         })
 

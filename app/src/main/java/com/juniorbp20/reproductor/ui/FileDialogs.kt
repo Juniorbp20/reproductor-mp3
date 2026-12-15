@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.juniorbp20.reproductor.FileOps
 import com.juniorbp20.reproductor.Song
 
-enum class SongAction { RENAME, MOVE, DELETE }
+enum class SongAction { PLAY_NEXT, ADD_QUEUE, ADD_PLAYLIST, FAVORITE, RENAME, MOVE, DELETE }
 
 /** Diálogo abierto en ese momento para gestionar archivos o carpetas. */
 sealed interface FileDialog {
@@ -37,6 +37,10 @@ sealed interface FileDialog {
     data class ImportTo(val sources: List<android.net.Uri>) : FileDialog
     data class RenameFolder(val folder: String) : FileDialog
     data class DeleteFolders(val folders: List<String>, val count: Int) : FileDialog
+    data class AddToPlaylist(val songs: List<Song>) : FileDialog
+    data class NewPlaylist(val songs: List<Song>) : FileDialog
+    data class RenamePlaylist(val id: String, val name: String) : FileDialog
+    data class DeletePlaylist(val id: String, val name: String) : FileDialog
 }
 
 @Composable
