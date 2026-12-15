@@ -78,8 +78,14 @@ fun DownloadsScreen(onMenu: () -> Unit, miniPlayer: @Composable () -> Unit) {
     if (url == null) {
         SitePicker(onMenu, miniPlayer, onOpen = { siteUrl = it })
     } else {
-        MusicBrowser(startUrl = url, onClose = { siteUrl = null })
+        MusicBrowser(startUrl = url, allowDownloads = true, onClose = { siteUrl = null })
     }
+}
+
+/** YouTube dentro de la app, solo para ver y escuchar: las descargas están desactivadas. */
+@Composable
+fun YouTubeScreen(onClose: () -> Unit) {
+    MusicBrowser(startUrl = "https://m.youtube.com/", allowDownloads = false, onClose = onClose)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,7 +140,7 @@ private fun SitePicker(
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun MusicBrowser(startUrl: String, onClose: () -> Unit) {
+private fun MusicBrowser(startUrl: String, allowDownloads: Boolean, onClose: () -> Unit) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -183,6 +189,7 @@ private fun MusicBrowser(startUrl: String, onClose: () -> Unit) {
                 WebView(context).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
                     webChromeClient = object : android.webkit.WebChromeClient() {
                         override fun onProgressChanged(view: WebView, newProgress: Int) {
                             progress = newProgress
@@ -199,7 +206,7 @@ private fun MusicBrowser(startUrl: String, onClose: () -> Unit) {
                         ): Boolean {
                             val link = request.url.toString()
                             // Los enlaces directos a audio se descargan en vez de abrirse.
-                            if (isAudioUrl(link, null)) {
+                            if (allowDownloads && isAudioUrl(link, null)) {
                                 startDownload(view.context, link, null, null, view.settings.userAgentString)
                                 return true
                             }
@@ -211,7 +218,9 @@ private fun MusicBrowser(startUrl: String, onClose: () -> Unit) {
                         }
                     }
                     setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-                        if (isAudioUrl(url, mimeType) ||
+                        if (!allowDownloads) {
+                            Toast.makeText(context, "Las descargas no están disponibles aquí", Toast.LENGTH_SHORT).show()
+                        } else if (isAudioUrl(url, mimeType) ||
                             isAudioUrl(URLUtil.guessFileName(url, contentDisposition, mimeType), null)
                         ) {
                             startDownload(context, url, contentDisposition, mimeType, userAgent)
