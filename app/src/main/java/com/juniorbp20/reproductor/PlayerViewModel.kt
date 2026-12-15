@@ -2,6 +2,9 @@ package com.juniorbp20.reproductor
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.IntentSender
+import android.os.Build
+import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -12,7 +15,10 @@ import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +69,89 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissUpdate() {
         dismissedUpdateCode = _update.value?.versionCode ?: dismissedUpdateCode
         _update.value = null
+    }
+
+    // ---- Gestión de archivos y carpetas ----
+
+    private val _emptyFolders = MutableStateFlow(settingsRepo.loadEmptyFolders())
+
+    /** Todas las carpetas: las que tienen canciones y las creadas vacías. */
+    val folders: StateFlow<List<Pair<String, Int>>> = combine(songs, _emptyFolders) { list, empty ->
+        val counts = list.groupingBy { it.folder }.eachCount()
+        (counts.keys + empty).distinct()
+            .map { it to (counts[it] ?: 0) }
+            .sortedBy { it.first.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private var pendingOp: FileOp? = null
+
+    fun createFolder(name: String) {
+        val clean = name.trim().trim('/').replace(Regex("[\\\\:*?\"<>|]"), "")
+        if (clean.isEmpty()) return
+        val folder = "${Environment.DIRECTORY_MUSIC}/$clean"
+        @Suppress("DEPRECATION")
+        runCatching {
+            java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), clean)
+                .mkdirs()
+        }
+        setEmptyFolders(_emptyFolders.value + folder)
+        _messages.tryEmit("Carpeta creada: $folder")
+    }
+
+    fun removeEmptyFolder(folder: String) = setEmptyFolders(_emptyFolders.value - folder)
+
+    private fun setEmptyFolders(set: Set<String>) {
+        _emptyFolders.value = set
+        settingsRepo.saveEmptyFolders(set)
+    }
+
+    /**
+     * Prepara una operación sobre archivos y devuelve el diálogo de confirmación
+     * del sistema que la interfaz debe mostrar.
+     */
+    fun requestFileOp(op: FileOp): IntentSender? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            _messages.tryEmit("Esta función requiere Android 11 o superior")
+            return null
+        }
+        if (op is FileOp.MoveSongs && !FileOps.isMovableTarget(op.targetFolder) ||
+            op is FileOp.RenameFolder && !FileOps.isMovableTarget(op.to)
+        ) {
+            _messages.tryEmit("Android no permite guardar música en esa carpeta")
+            return null
+        }
+        pendingOp = op
+        return FileOps.permissionRequest(getApplication(), op).intentSender
+    }
+
+    fun onFileOpResult(approved: Boolean) {
+        val op = pendingOp ?: return
+        pendingOp = null
+        if (!approved || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        viewModelScope.launch {
+            val failures = withContext(Dispatchers.IO) { FileOps.apply(getApplication(), op) }
+            when (op) {
+                is FileOp.MoveSongs -> removeEmptyFolder(op.targetFolder)
+                is FileOp.RenameFolder -> removeEmptyFolder(op.to)
+                else -> Unit
+            }
+            _messages.tryEmit(
+                if (failures == 0) {
+                    when (op) {
+                        is FileOp.DeleteSongs -> "Eliminado"
+                        is FileOp.RenameSong -> "Nombre cambiado"
+                        is FileOp.MoveSongs -> "Movido a ${op.targetFolder}"
+                        is FileOp.RenameFolder -> "Carpeta renombrada"
+                    }
+                } else {
+                    "No se pudieron modificar $failures archivo(s)"
+                }
+            )
+            loadSongs()
+        }
     }
 
     fun updateSettings(settings: AppSettings) {

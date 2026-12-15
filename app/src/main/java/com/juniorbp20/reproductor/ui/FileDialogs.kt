@@ -1,0 +1,148 @@
+package com.juniorbp20.reproductor.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.juniorbp20.reproductor.FileOps
+import com.juniorbp20.reproductor.Song
+
+enum class SongAction { RENAME, MOVE, DELETE }
+
+/** Diálogo abierto en ese momento para gestionar archivos o carpetas. */
+sealed interface FileDialog {
+    data class RenameSong(val song: Song) : FileDialog
+    data class MoveSong(val song: Song) : FileDialog
+    data object NewFolder : FileDialog
+    data class RenameFolder(val folder: String) : FileDialog
+    data class DeleteFolder(val folder: String, val count: Int) : FileDialog
+}
+
+@Composable
+fun TextInputDialog(
+    title: String,
+    initial: String,
+    label: String,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(label) },
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(text.trim()) },
+                enabled = text.isNotBlank() && text.trim() != initial,
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+fun MoveDialog(
+    folders: List<String>,
+    currentFolder: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var creating by remember { mutableStateOf(false) }
+    if (creating) {
+        TextInputDialog(
+            title = "Nueva carpeta en Música",
+            initial = "",
+            label = "Nombre de la carpeta",
+            confirmLabel = "Mover aquí",
+            onConfirm = { onPick("Music/$it") },
+            onDismiss = { creating = false },
+        )
+        return
+    }
+    val targets = folders.filter { it != currentFolder && FileOps.isMovableTarget(it) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Mover a…") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                item {
+                    ListItem(
+                        modifier = Modifier.clickable { creating = true },
+                        leadingContent = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
+                        headlineContent = { Text("Nueva carpeta…") },
+                    )
+                }
+                items(targets) { folder ->
+                    ListItem(
+                        modifier = Modifier.clickable { onPick(folder) },
+                        leadingContent = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                        headlineContent = {
+                            Text(folder.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        },
+                        supportingContent = {
+                            Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+fun ConfirmDeleteFolderDialog(
+    folder: String,
+    count: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("¿Eliminar la carpeta?") },
+        text = {
+            Column {
+                Text(folder, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (count == 0) "La carpeta está vacía."
+                    else "Se eliminarán del teléfono las $count canciones que contiene. No se puede deshacer."
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Eliminar", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}

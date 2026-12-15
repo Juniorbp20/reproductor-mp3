@@ -31,7 +31,15 @@ class SettingsRepository(context: Context) {
             .apply()
     }
 
+    /** Carpetas creadas desde la app que todavía no tienen canciones. */
+    fun loadEmptyFolders(): Set<String> = prefs.getStringSet(KEY_EMPTY_FOLDERS, emptySet()).orEmpty().toSet()
+
+    fun saveEmptyFolders(folders: Set<String>) {
+        prefs.edit().putStringSet(KEY_EMPTY_FOLDERS, folders).apply()
+    }
+
     private companion object {
+        const val KEY_EMPTY_FOLDERS = "carpetas_vacias"
         const val KEY_SORT = "orden"
         const val KEY_HIDE_SHORT = "ocultar_cortos"
     }
