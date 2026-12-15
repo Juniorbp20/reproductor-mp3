@@ -1,6 +1,21 @@
 package com.juniorbp20.reproductor.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.view.View
+import android.webkit.WebChromeClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -44,11 +59,40 @@ private fun WebBrowser(startUrl: String, onClose: () -> Unit) {
     var title by remember { mutableStateOf("") }
     var progress by remember { mutableIntStateOf(0) }
 
-    BackHandler {
+    // Pantalla completa del vídeo (botón de pantalla completa del reproductor de YouTube).
+    var fullscreenView by remember { mutableStateOf<View?>(null) }
+    var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    val activity = LocalContext.current.findActivity()
+    val exitFullscreen = {
+        fullscreenCallback?.onCustomViewHidden()
+        fullscreenView = null
+        fullscreenCallback = null
+    }
+    DisposableEffect(fullscreenView) {
+        val window = activity?.window
+        if (fullscreenView != null && activity != null && window != null) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            if (activity != null && window != null) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    BackHandler(enabled = fullscreenView != null) { exitFullscreen() }
+    BackHandler(enabled = fullscreenView == null) {
         val wv = webView
         if (canGoBack && wv != null) wv.goBack() else onClose()
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             Column {
@@ -88,7 +132,17 @@ private fun WebBrowser(startUrl: String, onClose: () -> Unit) {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
-                    webChromeClient = object : android.webkit.WebChromeClient() {
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                            fullscreenView = view
+                            fullscreenCallback = callback
+                        }
+
+                        override fun onHideCustomView() {
+                            fullscreenView = null
+                            fullscreenCallback = null
+                        }
+
                         override fun onProgressChanged(view: WebView, newProgress: Int) {
                             progress = newProgress
                         }
@@ -112,4 +166,25 @@ private fun WebBrowser(startUrl: String, onClose: () -> Unit) {
             onRelease = { it.destroy() },
         )
     }
+
+    fullscreenView?.let { view ->
+        key(view) {
+            AndroidView(
+                factory = { view },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+            )
+        }
+    }
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var ctx = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }
