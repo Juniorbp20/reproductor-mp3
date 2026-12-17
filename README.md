@@ -14,6 +14,7 @@ Reproductor de música local para Android (pensado para Google Pixel), escrito e
 - La pantalla principal es Carpetas; el filtro de carpetas se recuerda al cerrar la app.
 - Selección múltiple, velocidad de reproducción, deslizar para cambiar de canción y temporizador de apagado.
 - Ajustes: tema, colores dinámicos, orden, ocultar audios cortos, pausar al desconectar auriculares, saltar silencios, pantalla encendida y actualizaciones.
+- Control opcional de canciones con una pulsación de 600 ms de Vol+ o Vol−; requiere activar manualmente el servicio de accesibilidad de Android.
 - Listas de reproducción propias (crear, renombrar, reordenar arrastrando, quitar canciones) y listas automáticas: Favoritas, Recientes y Más escuchadas.
 - Cola de reproducción: ver lo que viene, reordenar arrastrando, quitar, «Reproducir a continuación» y «Añadir a la cola».
 - Ecualizador con preajustes del teléfono, bandas ajustables y refuerzo de graves.
@@ -34,6 +35,20 @@ Reproductor de música local para Android (pensado para Google Pixel), escrito e
 3. Al abrir la app, conceda el permiso de **Música y audio**.
 
 Cada cambio enviado al repositorio compila un APK nuevo automáticamente (GitHub Actions). Solo las compilaciones de la rama principal (`main`) se publican como versión estable y las ofrece el actualizador de la app. Como todas las versiones se firman con la misma clave (`keystore/`), las actualizaciones se instalan encima sin perder nada.
+
+## Control de canciones con los botones de volumen
+
+En Ajustes › Reproducción active «Controlar canciones con botones de volumen» y, desde el enlace de esa pantalla, habilite «Control de canciones con botones de volumen» en los ajustes de Accesibilidad de Android. Android exige que el usuario autorice este servicio; puede desactivarlo allí o apagar la opción de la aplicación. El servicio no consulta el contenido de la pantalla ni procesa eventos de accesibilidad: solo solicita filtrar las teclas físicas de volumen. La función viene desactivada.
+
+Con música reproduciéndose, mantener Vol+ o Vol− 600 ms solicita la pista siguiente o anterior. Una pulsación breve ajusta el volumen de música. Con el reproductor pausado o detenido las teclas no se interceptan. En Android 10 o superior se dejan pasar las teclas identificadas por el sistema como procedentes de un dispositivo de entrada externo; los controles Bluetooth que no se entreguen como teclas de volumen siguen su ruta habitual.
+
+Android no garantiza que las teclas de volumen se entreguen a un servicio de accesibilidad en todos los estados de energía, dispositivos o versiones; la documentación de `AccessibilityService.onKeyEvent` solo garantiza filtrado antes de que Android distribuya los eventos que sí llegan al servicio. `MediaSessionService` por sí solo no proporciona captura global de teclas. Por eso el funcionamiento con pantalla bloqueada/apagada, en Pixel y con accesorios debe verificarse en dispositivos físicos; no se afirma como garantizado. Sin autorización del servicio, en pausa o detenido, se conserva el comportamiento normal del volumen.
+
+El proyecto mantiene `minSdk 26` (Android 8.0) y `targetSdk 35`; en versiones y capas de fabricante compatibles con ese nivel sigue aplicando la limitación anterior. La compatibilidad con la API no equivale a garantía de entrega de teclas con la pantalla apagada.
+
+## Verificación manual en un dispositivo Android
+
+Las pruebas de pulsación física, bloqueo, pantalla apagada, bolsillo, auriculares y Bluetooth requieren dispositivos reales. Verifique Vol+/Vol− breve y largo, que cada pulsación larga cambie una sola pista y no altere el volumen, y que en pausa/detenido el volumen funcione normalmente. No se consideran pruebas realizadas por compilar el APK; consulte los resultados de CI para las validaciones automatizadas disponibles.
 
 ## Compilar en su equipo
 

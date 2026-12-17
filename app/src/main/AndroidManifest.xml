@@ -47,6 +47,19 @@
             </intent-filter>
         </service>
 
+        <service
+                android:name=".VolumeButtonAccessibilityService"
+                android:exported="true"
+                android:label="@string/volume_button_accessibility_service"
+                android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                <intent-filter>
+                    <action android:name="android.accessibilityservice.AccessibilityService" />
+                </intent-filter>
+                <meta-data
+                    android:name="android.accessibilityservice"
+                    android:resource="@xml/volume_button_accessibility_service" />
+        </service>
+
         <!-- Widget de la pantalla de inicio -->
         <receiver
             android:name=".WidgetProvider"
