@@ -61,8 +61,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
     // Aplica en vivo los ajustes que afectan al reproductor.
-    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        applyPlayerSettings()
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null ||
+            key == SettingsRepository.KEY_PAUSE_UNPLUG ||
+            key == SettingsRepository.KEY_SKIP_SILENCE
+        ) {
+            applyPlayerSettings()
+        }
     }
 
     private fun applyPlayerSettings() {
