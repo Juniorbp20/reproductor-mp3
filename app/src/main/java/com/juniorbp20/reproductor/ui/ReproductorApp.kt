@@ -40,6 +40,8 @@ import com.juniorbp20.reproductor.Updater
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import android.os.Build
+import android.content.Intent
+import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1288,6 +1290,25 @@ private fun SettingsScreen(
             subtitle = "Omite las partes en silencio de las canciones.",
             checked = settings.skipSilence,
         ) { onChange(settings.copy(skipSilence = it)) }
+        SwitchRow(
+            title = "Controlar canciones con botones de volumen",
+            subtitle = "Mantenga Vol+ o Vol− 600 ms mientras suena música. Las pulsaciones breves ajustan el volumen.",
+            checked = settings.volumeButtonTrackControl,
+        ) { onChange(settings.copy(volumeButtonTrackControl = it)) }
+        val context = LocalContext.current
+        ListItem(
+            modifier = Modifier.clickable {
+                context.startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
+            },
+            headlineContent = { Text("Autorizar el control de teclas") },
+            supportingContent = {
+                Text(
+                    "Para usar esta función en segundo plano, active «Control de canciones con botones de volumen» " +
+                        "en Accesibilidad. Android requiere su autorización explícita; el servicio solo filtra " +
+                        "Vol+ y Vol− y no lee el contenido de la pantalla."
+                )
+            },
+        )
         ListItem(
             modifier = Modifier.clickable(onClick = onOpenEqualizer),
             leadingContent = { Icon(Icons.Filled.GraphicEq, contentDescription = null) },

@@ -90,11 +90,13 @@ class PlaybackService : MediaLibraryService() {
         effects.attach(player.audioSessionId)
         eqStore.prefs.registerOnSharedPreferenceChangeListener(eqListener)
         prefs = getSharedPreferences(SettingsRepository.PREFS_NAME, MODE_PRIVATE)
+        prefs.edit().putBoolean(SettingsRepository.KEY_PLAYING, false).apply()
         applyPlayerSettings()
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         // "Al terminar la canción": una vez en pausa, se desactiva.
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                prefs.edit().putBoolean(SettingsRepository.KEY_PLAYING, isPlaying).apply()
                 if (!isPlaying && player.pauseAtEndOfMediaItems) player.pauseAtEndOfMediaItems = false
                 handler.removeCallbacks(saveRunnable)
                 if (isPlaying) handler.postDelayed(saveRunnable, 15_000L) else saveResumeState()
@@ -270,6 +272,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(SettingsRepository.KEY_PLAYING, false).apply()
+        }
         saveResumeState()
         handler.removeCallbacks(sleepRunnable)
         handler.removeCallbacks(saveRunnable)

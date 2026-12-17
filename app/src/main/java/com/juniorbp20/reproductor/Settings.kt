@@ -32,6 +32,8 @@ data class AppSettings(
     val keepScreenOn: Boolean = false,
     /** Al abrir la app, preparar la última canción en el punto donde se quedó. */
     val resumeLast: Boolean = true,
+    /** Cambiar de canción con una pulsación larga de los botones de volumen. */
+    val volumeButtonTrackControl: Boolean = false,
 )
 
 class SettingsRepository(context: Context) {
@@ -55,6 +57,7 @@ class SettingsRepository(context: Context) {
         autoCheckUpdates = prefs.getBoolean(KEY_AUTO_UPDATES, true),
         keepScreenOn = prefs.getBoolean(KEY_SCREEN_ON, false),
         resumeLast = prefs.getBoolean(KEY_RESUME, true),
+        volumeButtonTrackControl = prefs.getBoolean(KEY_VOLUME_TRACKS, false),
     )
 
     fun save(settings: AppSettings) {
@@ -68,6 +71,7 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_AUTO_UPDATES, settings.autoCheckUpdates)
             .putBoolean(KEY_SCREEN_ON, settings.keepScreenOn)
             .putBoolean(KEY_RESUME, settings.resumeLast)
+            .putBoolean(KEY_VOLUME_TRACKS, settings.volumeButtonTrackControl)
             .apply()
     }
 
@@ -95,6 +99,8 @@ class SettingsRepository(context: Context) {
         const val PREFS_NAME = "ajustes"
         const val KEY_PAUSE_UNPLUG = "pausar_auriculares"
         const val KEY_SKIP_SILENCE = "saltar_silencios"
+        const val KEY_VOLUME_TRACKS = "control_canciones_botones_volumen"
+        const val KEY_PLAYING = "reproduccion_activa"
         private const val KEY_MIN_DURATION = "duracion_minima"
         private const val KEY_THEME = "tema"
         private const val KEY_DYNAMIC = "colores_dinamicos"

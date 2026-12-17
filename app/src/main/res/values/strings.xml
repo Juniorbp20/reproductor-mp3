@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Reproductor</string>
     <string name="widget_descripcion">Controles de la música que suena</string>
+    <string name="volume_button_accessibility_service">Control de canciones con botones de volumen</string>
+    <string name="volume_button_accessibility_description">Filtra Vol+ y Vol− solo mientras se reproduce música y la función está activada.</string>
 </resources>
