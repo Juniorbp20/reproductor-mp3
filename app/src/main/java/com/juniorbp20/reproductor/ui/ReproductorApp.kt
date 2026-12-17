@@ -1309,6 +1309,25 @@ private fun SettingsScreen(
                 )
             },
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ListItem(
+                modifier = Modifier.clickable {
+                    val intent = Intent(
+                        AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                },
+                headlineContent = { Text("Permitir ajustes restringidos") },
+                supportingContent = {
+                    Text(
+                        "Si Android mostró «A la app se le negó el acceso», abra la ficha de la app, " +
+                            "pulse el menú ⋮ y elija «Permitir ajustes restringidos». Android puede pedir " +
+                            "confirmación; no es posible conceder este permiso automáticamente."
+                    )
+                },
+            )
+        }
         ListItem(
             modifier = Modifier.clickable(onClick = onOpenEqualizer),
             leadingContent = { Icon(Icons.Filled.GraphicEq, contentDescription = null) },
